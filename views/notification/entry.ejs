@@ -1,103 +1,786 @@
 <%- include('../template/header'); %>
+
+<style>
+  /* Ensure Notification History Table spans full 100% width cleanly */
+  #historyDataTable {
+    width: 100% !important;
+    margin-bottom: 0 !important;
+  }
+  .dataTables_wrapper {
+    width: 100% !important;
+  }
+  .dataTables_wrapper .row {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+  #historyDataTable th,
+  #historyDataTable td {
+    vertical-align: middle !important;
+  }
+  .table-responsive {
+    width: 100% !important;
+  }
+  .notif-cell-content {
+    min-width: 250px;
+    word-break: break-word;
+    white-space: normal;
+    line-height: 1.45;
+  }
+</style>
+
 <!-- Content Wrapper. Contains page content -->
 <div class="content-wrapper">
-  <!-- Content Header (Page header) -->
+  <!-- Content Header -->
   <section class="content-header">
     <div class="container-fluid">
       <div class="row mb-2">
         <div class="col-sm-6">
-          <h1><%= heading %></h1>
+          <h1 style="font-weight: 700; color: #0D2137;"><i class="fas fa-bell mr-2" style="color: #E5A93C;"></i> Notification & Push Engine</h1>
+        </div>
+        <div class="col-sm-6 text-right">
+          <span class="badge badge-warning p-2" style="font-size: 0.85rem;"><i class="fas fa-shield-alt mr-1"></i> FCM Project: purdcs-68274</span>
         </div>
       </div>
     </div>
-    <!-- /.container-fluid -->
   </section>
+
   <!-- Main content -->
   <section class="content">
     <div class="container-fluid">
       <% if(message){ %>
-      <div
-        class="alert alert-<%= message.type; %> alert-dismissible fade show"
-        role="alert"
-      >
-        <strong> <%= message.message; %> </strong>
-        <button
-          type="button"
-          class="close"
-          data-dismiss="alert"
-          aria-label="Close"
-        >
+      <div class="alert alert-<%= message.type; %> alert-dismissible fade show" role="alert">
+        <strong><%= message.message; %></strong>
+        <button type="button" class="close" data-dismiss="alert" aria-label="Close">
           <span aria-hidden="true">&times;</span>
         </button>
       </div>
       <% } %>
+
+      <!-- Top Summary Stat Cards -->
       <div class="row">
-        <!-- /.col -->
-        <div class="col-md-12">
-          <div class="card card-primary card-outline">
-            <div class="card-body">
-              <form action="/admin/notification" method="post">
-                <div class="row">
-                  <div class="col-4">
-                    <div class="form-group">
-                      <label for="user_id" class="col-form-label"
-                        >To User</label
-                      >
-                      <select
-                        name="user_id"
-                        id="user_id"
-                        class="form-control select2"
-                        required
-                      >
-                        <option>Default select</option>
-                        <option value="all">All</option>
-                        <% if(emp_list){ emp_list.forEach((dt) => { %>
-                        <option value="<%= dt.USER_CD %>">
-                          <%= dt.USER_NAME %> <small>(<%= dt.CUST_CD %>)</small>
-                        </option>
-                        <% }) } %>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-                <div class="row">
-                  <div class="col-12">
-                    <div class="form-group">
-                      <label for="narration">Narration</label>
-                      <textarea
-                        class="form-control"
-                        id="narration"
-                        name="narration"
-                        rows="3"
-                      ></textarea>
-                    </div>
-                  </div>
-                </div>
-                <div class="row text-center">
-                  <div class="col-12">
-                    <button type="submit" class="btn btn-danger">Send</button>
-                  </div>
-                </div>
-              </form>
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-navy" style="border-radius: 12px; overflow: hidden;">
+            <div class="inner">
+              <h3 id="statTotalNotifs"><%= (notify_dt && notify_dt.msg) ? notify_dt.msg.length : '0' %></h3>
+              <p>Total Notifications</p>
             </div>
-            <!-- /.card-body -->
+            <div class="icon">
+              <i class="fas fa-bullhorn"></i>
+            </div>
           </div>
-          <!-- /.card -->
         </div>
-        <!-- /.col -->
+
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-warning" style="border-radius: 12px; overflow: hidden;">
+            <div class="inner">
+              <h3 id="statAutoNotifs">7</h3>
+              <p>Automated CBS Triggers</p>
+            </div>
+            <div class="icon">
+              <i class="fas fa-robot"></i>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-success" style="border-radius: 12px; overflow: hidden;">
+            <div class="inner">
+              <h3 id="statActiveDevices">Active</h3>
+              <p>FCM Push Services</p>
+            </div>
+            <div class="icon">
+              <i class="fas fa-mobile-alt"></i>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-info" style="border-radius: 12px; overflow: hidden;">
+            <div class="inner">
+              <h3>13</h3>
+              <p>Master Event Types</p>
+            </div>
+            <div class="icon">
+              <i class="fas fa-layer-group"></i>
+            </div>
+          </div>
+        </div>
       </div>
-      <!-- /.row -->
+
+      <!-- Main Navigation Tabs -->
+      <div class="card card-primary card-outline card-tabs" style="border-radius: 14px;">
+        <div class="card-header p-0 pt-1 border-bottom-0">
+          <ul class="nav nav-tabs" id="custom-tabs" role="tablist">
+            <li class="nav-item">
+              <a class="nav-link active" id="tab-compose-link" data-toggle="pill" href="#tab-compose" role="tab">
+                <i class="fas fa-paper-plane mr-1 text-primary"></i> Dispatch Manual Notification
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" id="tab-auto-link" data-toggle="pill" href="#tab-auto" role="tab">
+                <i class="fas fa-clock mr-1 text-warning"></i> Automated CBS Alert Engine <span class="badge badge-warning ml-1">7 Types</span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" id="tab-history-link" data-toggle="pill" href="#tab-history" role="tab">
+                <i class="fas fa-history mr-1 text-info"></i> Notification History & Logs
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" id="tab-templates-link" data-toggle="pill" href="#tab-templates" role="tab">
+                <i class="fas fa-file-alt mr-1 text-secondary"></i> 13 Master Templates
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        <div class="card-body">
+          <div class="tab-content" id="custom-tabs-content">
+
+            <!-- ============================================================= -->
+            <!-- TAB 1: DISPATCH MANUAL NOTIFICATION (Composer + Live Preview) -->
+            <!-- ============================================================= -->
+            <div class="tab-pane fade show active" id="tab-compose" role="tabpanel">
+              <div class="row">
+                <!-- Composer Form -->
+                <div class="col-lg-7 col-md-12">
+                  <div class="card card-light" style="border: 1px solid #E2E8F0; border-radius: 10px;">
+                    <div class="card-header bg-white">
+                      <h3 class="card-title font-weight-bold" style="color: #0D2137;"><i class="fas fa-edit mr-2 text-warning"></i> Compose Notification</h3>
+                    </div>
+                    <div class="card-body">
+                      <form id="manualNotifForm" onsubmit="handleSendManualNotification(event)">
+                        <!-- Notification Type Preset -->
+                        <div class="form-group">
+                          <label for="notifTypeSelect" class="font-weight-bold">Notification Type & Template</label>
+                          <select class="form-control select2" id="notifTypeSelect" onchange="applyTemplatePreset(this.value)">
+                            <optgroup label="Planned Manual Notification Types">
+                              <option value="DIVIDEND_DECLARED" selected>7. Dividend declared</option>
+                              <option value="SERVICE_REQ_STATUS">8. Service-request status changed</option>
+                              <option value="SOCIETY_AGM">9. Society AGM or special general meeting notices</option>
+                              <option value="BRANCH_HOLIDAY">10. Branch holiday or closure</option>
+                              <option value="NEW_PRODUCT_RATE">11. New product or rate announcement</option>
+                              <option value="UNCLAIMED_FUNDS">13. Unclaimed deposit or dividend notice</option>
+                            </optgroup>
+                            <optgroup label="Custom Announcements">
+                              <option value="CUSTOM_ALERT">Emergency Society Announcement</option>
+                            </optgroup>
+                          </select>
+                        </div>
+
+                        <!-- Target Audience -->
+                        <div class="row">
+                          <div class="col-md-6 form-group">
+                            <label for="targetAudience" class="font-weight-bold">Target Audience</label>
+                            <select class="form-control select2" id="targetAudience" onchange="toggleAudienceInputs(this.value)">
+                              <option value="ALL">All Registered Members (Broadcast)</option>
+                              <option value="BRANCH">Specific Branch Members</option>
+                              <option value="INDIVIDUAL">Specific Customer / Phone</option>
+                              <option value="BORROWERS">All Active Borrowers</option>
+                              <option value="DEPOSITORS">All Active Depositors</option>
+                            </select>
+                          </div>
+                          <div class="col-md-6 form-group">
+                            <label for="prioritySelect" class="font-weight-bold">Priority Level</label>
+                            <select class="form-control" id="prioritySelect" onchange="updatePreview()">
+                              <option value="NORMAL">Normal</option>
+                              <option value="HIGH" selected>High (Important)</option>
+                              <option value="URGENT">Urgent (Immediate Sound)</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <!-- Branch / Cust ID Target (conditional) -->
+                        <div class="form-group" id="branchInputGroup" style="display: none;">
+                          <label for="targetBranchCode" class="font-weight-bold">Branch Code</label>
+                          <input type="text" class="form-control" id="targetBranchCode" placeholder="e.g. BR001, MAIN, PURI">
+                        </div>
+
+                        <div class="form-group" id="custInputGroup" style="display: none;">
+                          <label for="targetCustId" class="font-weight-bold">Customer ID or 10-Digit Phone</label>
+                          <input type="text" class="form-control" id="targetCustId" placeholder="e.g. CUST10042 or 9876543210">
+                        </div>
+
+                        <!-- Destination Route -->
+                        <div class="form-group">
+                          <label for="actionRoute" class="font-weight-bold">App Action Destination (Deep Link)</label>
+                          <select class="form-control" id="actionRoute">
+                            <option value="/home">Home Dashboard</option>
+                            <option value="/loan_details">Loan Accounts & Repayment</option>
+                            <option value="/deposit_details">Deposit Accounts & FD/RD</option>
+                            <option value="/service_requests">Service Request Tracker</option>
+                            <option value="/branch_info">Branch Locator & Contacts</option>
+                            <option value="/statement">Account Statement</option>
+                            <option value="/share_account">Share & Dividend Account</option>
+                          </select>
+                        </div>
+
+                        <!-- Notification Title -->
+                        <div class="form-group">
+                          <label for="notifTitle" class="font-weight-bold">Notification Title</label>
+                          <input type="text" class="form-control font-weight-bold" id="notifTitle" required oninput="updatePreview()" placeholder="Enter notification title...">
+                        </div>
+
+                        <!-- Narration / Message -->
+                        <div class="form-group">
+                          <label for="notifMessage" class="font-weight-bold">Message Narration</label>
+                          <textarea class="form-control" id="notifMessage" rows="4" required oninput="updatePreview()" placeholder="Enter detailed message text..."></textarea>
+                          <small class="form-text text-muted">Supports dynamic placeholders: {customer_name}, {account_no}, {amount}, {due_date}.</small>
+                        </div>
+
+                        <!-- Toggles -->
+                        <div class="form-group">
+                          <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="sendPushCheck" checked>
+                            <label class="custom-control-label font-weight-bold" for="sendPushCheck">Send Push Notification (iOS APNs & Android FCM)</label>
+                          </div>
+                        </div>
+
+                        <div class="text-right">
+                          <button type="button" class="btn btn-secondary mr-2" onclick="resetForm()"><i class="fas fa-undo mr-1"></i> Reset</button>
+                          <button type="submit" class="btn btn-primary" id="btnSubmitNotif" style="background-color: #0D2137; border-color: #0D2137;">
+                            <i class="fas fa-paper-plane mr-1"></i> Send Notification Now
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Live Smartphone Mockup Preview -->
+                <div class="col-lg-5 col-md-12">
+                  <div style="background: #111827; border-radius: 36px; padding: 14px; box-shadow: 0 15px 35px rgba(0,0,0,0.3); border: 4px solid #374151; max-width: 360px; margin: 0 auto;">
+                    <div style="width: 120px; height: 18px; background: #111827; border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; margin: 0 auto 10px auto;"></div>
+                    <div style="background: #F8FAFC; border-radius: 24px; min-height: 480px; overflow: hidden; display: flex; flex-direction: column;">
+                      <!-- Phone Top Bar -->
+                      <div style="background: linear-gradient(135deg, #091224, #0D2137); color: white; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center;">
+                        <span style="font-size: 0.7rem; color: #94A3B8;"><i class="fas fa-signal"></i> 5G</span>
+                        <span style="font-size: 0.8rem; font-weight: bold; letter-spacing: 0.5px;">PURDCS Mobile</span>
+                        <span style="font-size: 0.7rem; color: #94A3B8;"><i class="fas fa-battery-full"></i></span>
+                      </div>
+
+                      <div style="padding: 14px; flex: 1;">
+                        <!-- Mode Selector -->
+                        <div class="btn-group btn-group-toggle w-100 mb-3" data-toggle="buttons">
+                          <label class="btn btn-sm btn-outline-primary active" onclick="switchPreviewMode('inapp')">
+                            <input type="radio" name="preview_mode" checked> <i class="fas fa-bell"></i> In-App Bell
+                          </label>
+                          <label class="btn btn-sm btn-outline-primary" onclick="switchPreviewMode('push')">
+                            <input type="radio" name="preview_mode"> <i class="fas fa-mobile-alt"></i> Push Banner
+                          </label>
+                        </div>
+
+                        <!-- In-App Bell Preview -->
+                        <div id="previewInApp">
+                          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                            <span style="font-size: 0.72rem; font-weight: 700; color: #0F172A;">Notifications (1 Unread)</span>
+                            <span style="font-size: 0.65rem; color: #E5A93C; font-weight: 600;">Mark all read</span>
+                          </div>
+
+                          <div id="mockInAppCard" style="background: white; border-radius: 12px; padding: 12px; border: 1.5px solid rgba(229,169,60,0.6); border-left: 4px solid #E5A93C; box-shadow: 0 2px 8px rgba(0,0,0,0.06); display: flex; gap: 10px;">
+                            <div style="width: 32px; height: 32px; background: rgba(13,33,55,0.1); color: #0D2137; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; flex-shrink: 0;">
+                              <i class="fas fa-bell"></i>
+                            </div>
+                            <div>
+                              <h5 id="mockInAppTitle" style="font-size: 0.8rem; font-weight: 700; color: #0F172A; margin-bottom: 3px;">Annual Society Dividend Declared</h5>
+                              <p id="mockInAppBody" style="font-size: 0.72rem; color: #475569; line-height: 1.35; margin-bottom: 4px;">We are delighted to announce an annual member dividend of 12.5% for FY 2025-26.</p>
+                              <span style="font-size: 0.62rem; color: #94A3B8;"><i class="far fa-clock"></i> Just now</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <!-- Push Banner Preview -->
+                        <div id="previewPush" style="display: none; margin-top: 25px;">
+                          <div style="background: rgba(255,255,255,0.95); backdrop-filter: blur(10px); border-radius: 14px; padding: 12px; box-shadow: 0 4px 14px rgba(0,0,0,0.12); border: 1px solid rgba(0,0,0,0.08);">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                              <div style="display: flex; align-items: center; gap: 6px; font-size: 0.7rem; font-weight: bold; color: #0D2137;">
+                                <span style="background: #E5A93C; color: #0D2137; border-radius: 4px; padding: 1px 4px; font-size: 9px;"><i class="fas fa-landmark"></i></span> PURDCS BANK
+                              </div>
+                              <span style="font-size: 0.62rem; color: #94A3B8;">now</span>
+                            </div>
+                            <div id="mockPushTitle" style="font-size: 0.76rem; font-weight: 700; color: #0F172A; margin-bottom: 2px;">Annual Society Dividend Declared</div>
+                            <div id="mockPushBody" style="font-size: 0.7rem; color: #334155; line-height: 1.3;">We are delighted to announce an annual member dividend of 12.5% for FY 2025-26.</div>
+                          </div>
+                        </div>
+
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ============================================================= -->
+            <!-- TAB 2: AUTOMATED ALERT SCANNER (7 Auto Jobs) -->
+            <!-- ============================================================= -->
+            <div class="tab-pane fade" id="tab-auto" role="tabpanel">
+              <div class="alert alert-info">
+                <i class="fas fa-info-circle mr-2"></i> The Automated Scanner checks core CBS tables and generates in-app bell notifications and FCM push notifications automatically.
+              </div>
+
+              <div class="row">
+                <!-- 1. EMI Due -->
+                <div class="col-md-6 col-lg-4 mb-3">
+                  <div class="card h-100 card-outline card-warning">
+                    <div class="card-header">
+                      <h3 class="card-title font-weight-bold"><i class="fas fa-calendar-check mr-2 text-warning"></i> 1. EMI Due Reminder</h3>
+                    </div>
+                    <div class="card-body">
+                      <p class="text-muted" style="font-size: 0.85rem;">Scans active loans with instalments falling due in the next 3 days.</p>
+                      <span class="badge badge-light border"><i class="far fa-clock"></i> Daily 08:00 AM</span>
+                    </div>
+                    <div class="card-footer bg-white text-right">
+                      <button class="btn btn-sm btn-outline-secondary" onclick="runAutoJob('EMI_DUE', 'preview')"><i class="fas fa-eye"></i> Preview</button>
+                      <button class="btn btn-sm btn-warning" onclick="runAutoJob('EMI_DUE', 'execute')"><i class="fas fa-bolt"></i> Run Now</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 2. Loan Overdue -->
+                <div class="col-md-6 col-lg-4 mb-3">
+                  <div class="card h-100 card-outline card-danger">
+                    <div class="card-header">
+                      <h3 class="card-title font-weight-bold"><i class="fas fa-exclamation-triangle mr-2 text-danger"></i> 2. Loan Overdue Alert</h3>
+                    </div>
+                    <div class="card-body">
+                      <p class="text-muted" style="font-size: 0.85rem;">Identifies active loan borrowers with overdue payments past grace period.</p>
+                      <span class="badge badge-light border"><i class="far fa-clock"></i> Daily 08:15 AM</span>
+                    </div>
+                    <div class="card-footer bg-white text-right">
+                      <button class="btn btn-sm btn-outline-secondary" onclick="runAutoJob('LOAN_OVERDUE', 'preview')"><i class="fas fa-eye"></i> Preview</button>
+                      <button class="btn btn-sm btn-danger" onclick="runAutoJob('LOAN_OVERDUE', 'execute')"><i class="fas fa-bolt"></i> Run Now</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 3. RD Due -->
+                <div class="col-md-6 col-lg-4 mb-3">
+                  <div class="card h-100 card-outline card-primary">
+                    <div class="card-header">
+                      <h3 class="card-title font-weight-bold"><i class="fas fa-piggy-bank mr-2 text-primary"></i> 3. RD Instalment Due</h3>
+                    </div>
+                    <div class="card-body">
+                      <p class="text-muted" style="font-size: 0.85rem;">Notifies recurring deposit holders regarding upcoming monthly deposit due dates.</p>
+                      <span class="badge badge-light border"><i class="far fa-clock"></i> Daily 08:30 AM</span>
+                    </div>
+                    <div class="card-footer bg-white text-right">
+                      <button class="btn btn-sm btn-outline-secondary" onclick="runAutoJob('RD_DUE', 'preview')"><i class="fas fa-eye"></i> Preview</button>
+                      <button class="btn btn-sm btn-primary" onclick="runAutoJob('RD_DUE', 'execute')"><i class="fas fa-bolt"></i> Run Now</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 4. FD Maturity -->
+                <div class="col-md-6 col-lg-4 mb-3">
+                  <div class="card h-100 card-outline card-success">
+                    <div class="card-header">
+                      <h3 class="card-title font-weight-bold"><i class="fas fa-vault mr-2 text-success"></i> 4. FD Maturity Approaching</h3>
+                    </div>
+                    <div class="card-body">
+                      <p class="text-muted" style="font-size: 0.85rem;">Alerts depositors 30, 15, and 7 days prior to fixed deposit maturity.</p>
+                      <span class="badge badge-light border"><i class="far fa-clock"></i> Daily 08:45 AM</span>
+                    </div>
+                    <div class="card-footer bg-white text-right">
+                      <button class="btn btn-sm btn-outline-secondary" onclick="runAutoJob('FD_MATURITY', 'preview')"><i class="fas fa-eye"></i> Preview</button>
+                      <button class="btn btn-sm btn-success" onclick="runAutoJob('FD_MATURITY', 'execute')"><i class="fas fa-bolt"></i> Run Now</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 5. KYC Expiry -->
+                <div class="col-md-6 col-lg-4 mb-3">
+                  <div class="card h-100 card-outline card-purple">
+                    <div class="card-header">
+                      <h3 class="card-title font-weight-bold"><i class="fas fa-id-card mr-2" style="color: #6f42c1;"></i> 5. KYC Periodic Update</h3>
+                    </div>
+                    <div class="card-body">
+                      <p class="text-muted" style="font-size: 0.85rem;">Notifies customers due for periodic document renewal per compliance standards.</p>
+                      <span class="badge badge-light border"><i class="far fa-clock"></i> Weekly (Mondays)</span>
+                    </div>
+                    <div class="card-footer bg-white text-right">
+                      <button class="btn btn-sm btn-outline-secondary" onclick="runAutoJob('KYC_EXPIRY', 'preview')"><i class="fas fa-eye"></i> Preview</button>
+                      <button class="btn btn-sm btn-info" onclick="runAutoJob('KYC_EXPIRY', 'execute')"><i class="fas fa-bolt"></i> Run Now</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 6. Interest Credited -->
+                <div class="col-md-6 col-lg-4 mb-3">
+                  <div class="card h-100 card-outline card-info">
+                    <div class="card-header">
+                      <h3 class="card-title font-weight-bold"><i class="fas fa-coins mr-2 text-info"></i> 6. Interest Credited</h3>
+                    </div>
+                    <div class="card-body">
+                      <p class="text-muted" style="font-size: 0.85rem;">Dispatches delight alerts whenever quarterly or monthly interest is credited.</p>
+                      <span class="badge badge-light border"><i class="far fa-clock"></i> Post CBS Run</span>
+                    </div>
+                    <div class="card-footer bg-white text-right">
+                      <button class="btn btn-sm btn-outline-secondary" onclick="runAutoJob('INTEREST_CREDITED', 'preview')"><i class="fas fa-eye"></i> Preview</button>
+                      <button class="btn btn-sm btn-info" onclick="runAutoJob('INTEREST_CREDITED', 'execute')"><i class="fas fa-bolt"></i> Run Now</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 12. Dormant Warning -->
+                <div class="col-md-6 col-lg-4 mb-3">
+                  <div class="card h-100 card-outline card-danger">
+                    <div class="card-header">
+                      <h3 class="card-title font-weight-bold"><i class="fas fa-user-clock mr-2 text-danger"></i> 12. Dormant Account Warning</h3>
+                    </div>
+                    <div class="card-body">
+                      <p class="text-muted" style="font-size: 0.85rem;">Warns holders of accounts with no transactions for 11 or 23 months.</p>
+                      <span class="badge badge-light border"><i class="far fa-clock"></i> Monthly 1st</span>
+                    </div>
+                    <div class="card-footer bg-white text-right">
+                      <button class="btn btn-sm btn-outline-secondary" onclick="runAutoJob('DORMANT_WARNING', 'preview')"><i class="fas fa-eye"></i> Preview</button>
+                      <button class="btn btn-sm btn-danger" onclick="runAutoJob('DORMANT_WARNING', 'execute')"><i class="fas fa-bolt"></i> Run Now</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ============================================================= -->
+            <!-- TAB 3: NOTIFICATION HISTORY & AUDIT LOGS -->
+            <!-- ============================================================= -->
+            <div class="tab-pane fade" id="tab-history" role="tabpanel">
+              <div class="table-responsive w-100">
+                <table class="table table-bordered table-striped table-hover w-100" id="historyDataTable" style="width: 100% !important;">
+                  <thead class="thead-light">
+                    <tr>
+                      <th style="width: 6%; text-align: center;"># SL</th>
+                      <th style="width: 14%;">Date</th>
+                      <th style="width: 12%;">Type Code</th>
+                      <th style="width: 10%;">Category</th>
+                      <th style="width: 38%;">Title & Narration</th>
+                      <th style="width: 10%; text-align: center;">Audience</th>
+                      <th style="width: 5%; text-align: center;">Priority</th>
+                      <th style="width: 5%; text-align: center;">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <% if (notify_dt && notify_dt.msg && Array.isArray(notify_dt.msg)) { %>
+                      <% notify_dt.msg.forEach(function(item) { %>
+                        <tr>
+                          <td class="text-center"><strong><%= item.SL_NO %></strong></td>
+                          <td style="white-space: nowrap; font-size: 0.82rem;"><%= item.CREATED_DT || item.SEND_DT || '-' %></td>
+                          <td><span class="badge badge-primary"><%= item.TYPE_CODE || 'GENERAL' %></span></td>
+                          <td><strong><%= item.CATEGORY || 'GENERAL' %></strong></td>
+                          <td>
+                            <div class="notif-cell-content">
+                              <div class="font-weight-bold" style="color: #0D2137;"><%= item.TITLE || 'PURDCS Alert' %></div>
+                              <div class="text-muted small" style="margin-top: 3px;"><%= item.NARRATION || item.MESSAGE || '' %></div>
+                            </div>
+                          </td>
+                          <td class="text-center"><span class="badge badge-secondary"><%= item.TARGET_AUDIENCE || item.SEND_USER_ID || 'ALL' %></span></td>
+                          <td class="text-center"><span class="badge badge-<%= (item.PRIORITY === 'URGENT') ? 'danger' : ((item.PRIORITY === 'HIGH') ? 'warning' : 'info') %>"><%= item.PRIORITY || 'NORMAL' %></span></td>
+                          <td class="text-center">
+                            <a href="/admin/notification_delete?id=<%= item.SL_NO %>" class="btn btn-sm btn-outline-danger" onclick="return confirm('Are you sure you want to delete this notification?')">
+                              <i class="fas fa-trash-alt"></i>
+                            </a>
+                          </td>
+                        </tr>
+                      <% }); %>
+                    <% } else { %>
+                      <tr>
+                        <td colspan="8" class="text-center text-muted py-4">No notifications sent yet.</td>
+                      </tr>
+                    <% } %>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- ============================================================= -->
+            <!-- TAB 4: 13 MASTER TEMPLATES -->
+            <!-- ============================================================= -->
+            <div class="tab-pane fade" id="tab-templates" role="tabpanel">
+              <div class="table-responsive w-100">
+                <table class="table table-bordered table-hover w-100" style="width: 100% !important;">
+                  <thead class="thead-dark">
+                    <tr>
+                      <th style="width: 5%; text-align: center;">#</th>
+                      <th style="width: 15%;">Type Code</th>
+                      <th style="width: 10%;">Category</th>
+                      <th style="width: 10%; text-align: center;">Trigger Mode</th>
+                      <th style="width: 20%;">Default Title</th>
+                      <th style="width: 30%;">Template Copy</th>
+                      <th style="width: 10%;">Target Deep-Link</th>
+                    </tr>
+                  </thead>
+                  <tbody id="templateTableBody">
+                    <!-- Dynamic rendering via JS -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
     </div>
-    <!-- /.container-fluid -->
   </section>
-  <!-- /.content -->
 </div>
-<!-- /.content-wrapper -->
+
+<!-- Auto Job Candidate Preview Modal -->
+<div class="modal fade" id="autoJobModal" tabindex="-1" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header bg-navy">
+        <h5 class="modal-title" id="autoJobModalTitle"><i class="fas fa-search mr-2"></i> Scan Preview</h5>
+        <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body" id="autoJobModalBody">
+        <!-- Injected via JS -->
+      </div>
+    </div>
+  </div>
+</div>
+
 <%- include('../template/footer'); %>
 
+<!-- JavaScript Logic for Composer, Templates, & Preview -->
 <script>
-  $("#emp_id").on("change", function () {
-    var emp_name = $("#emp_id :selected").text();
-    $("#emp_name").val(emp_name);
+  const PRESETS = {
+    'DIVIDEND_DECLARED': {
+      title: 'Annual Society Dividend Declared',
+      message: 'We are delighted to announce an annual member dividend of 12.5% for FY 2025-26. Dividend warrants/credits will be disbursed to your registered account shortly.',
+      priority: 'HIGH',
+      route: '/share_account'
+    },
+    'SERVICE_REQ_STATUS': {
+      title: 'Service Request Status Updated',
+      message: 'Dear Member, your service request #SR-84920 has been updated to status: COMPLETED. Passbook is ready for collection at your home branch.',
+      priority: 'HIGH',
+      route: '/service_requests'
+    },
+    'SOCIETY_AGM': {
+      title: 'Notice: 42nd Annual General Meeting (AGM)',
+      message: 'All valued members of PURDCS are cordially invited to the Annual General Body Meeting on Sunday, 15th Oct at 10:30 AM at Society Head Office Hall, Puri.',
+      priority: 'HIGH',
+      route: '/branch_info'
+    },
+    'BRANCH_HOLIDAY': {
+      title: 'Branch Holiday Notice: Maha Shivratri',
+      message: 'Please note that all PURDCS branches will remain closed on 26th Feb on account of Maha Shivratri. Mobile Banking and ATM services remain functional 24x7.',
+      priority: 'NORMAL',
+      route: '/branch_info'
+    },
+    'NEW_PRODUCT_RATE': {
+      title: 'Special Announcement: Revised Term Deposit Rates',
+      message: 'PURDCS is pleased to announce revised fixed deposit interest rates up to 8.75% p.a. for Senior Citizens and 8.25% p.a. for general depositors. Inquire today!',
+      priority: 'NORMAL',
+      route: '/deposit_details'
+    },
+    'UNCLAIMED_FUNDS': {
+      title: 'Notice: Unclaimed Deposit / Dividend Funds',
+      message: 'Records indicate an unclaimed balance of Rs. 14,250 under your account. Kindly visit your home branch with your identity proof to update your mandate and claim funds.',
+      priority: 'HIGH',
+      route: '/statement'
+    },
+    'CUSTOM_ALERT': {
+      title: 'Important Member Notice from PURDCS Management',
+      message: 'Please review this important announcement regarding cooperative services and society welfare schemes.',
+      priority: 'NORMAL',
+      route: '/home'
+    }
+  };
+
+  const MASTER_TEMPLATES = [
+    { id: 1, code: 'EMI_DUE', cat: 'LOAN', mode: 'Auto', title: 'Loan EMI Reminder: Due Shortly', body: 'Dear {customer_name}, your EMI of Rs. {amount} for Loan Account {account_no} is scheduled for {due_date}. Please maintain sufficient balance.', route: '/loan_details' },
+    { id: 2, code: 'LOAN_OVERDUE', cat: 'LOAN', mode: 'Auto', title: 'Urgent: Loan Repayment Overdue', body: 'Dear {customer_name}, your EMI repayment of Rs. {amount} for Loan {account_no} is overdue by {days} days. Please clear pending dues immediately.', route: '/loan_details' },
+    { id: 3, code: 'RD_DUE', cat: 'DEPOSIT', mode: 'Auto', title: 'Recurring Deposit Instalment Due', body: 'Dear {customer_name}, monthly instalment of Rs. {amount} for your RD Account {account_no} is due on {due_date}. Kindly deposit.', route: '/deposit_details' },
+    { id: 4, code: 'FD_MATURITY', cat: 'DEPOSIT', mode: 'Auto', title: 'Fixed Deposit Maturing Soon', body: 'Dear {customer_name}, your Fixed Deposit {account_no} of Rs. {amount} will mature on {due_date}. You can opt for auto-renewal.', route: '/deposit_details' },
+    { id: 5, code: 'KYC_EXPIRY', cat: 'KYC', mode: 'Auto', title: 'Action Required: KYC Periodic Update', body: 'Dear {customer_name}, your KYC records are due for periodic verification. Please submit updated ID & address proof.', route: '/kyc_update' },
+    { id: 6, code: 'INTEREST_CREDITED', cat: 'DEPOSIT', mode: 'Auto', title: 'Interest Credited to Account', body: 'Dear {customer_name}, interest amount of Rs. {amount} has been successfully credited to your {account_type} {account_no}.', route: '/statement' },
+    { id: 7, code: 'DIVIDEND_DECLARED', cat: 'GENERAL', mode: 'Manual', title: 'Annual Society Dividend Declared', body: 'We are delighted to announce an annual member dividend of {dividend_rate}% for FY {fin_year}. Credits disbursed shortly.', route: '/share_account' },
+    { id: 8, code: 'SERVICE_REQ_STATUS', cat: 'SERVICE', mode: 'Manual', title: 'Service Request Status Updated', body: 'Dear {customer_name}, your service request #{request_no} for "{service_title}" has been updated to: {new_status}.', route: '/service_requests' },
+    { id: 9, code: 'SOCIETY_AGM', cat: 'GENERAL', mode: 'Manual', title: 'Notice: PURDCS General Body Meeting', body: 'All valued members are cordially invited to {meeting_type} scheduled on {meeting_date} at {meeting_time} at {venue}.', route: '/branch_info' },
+    { id: 10, code: 'BRANCH_HOLIDAY', cat: 'GENERAL', mode: 'Manual', title: 'Branch Holiday Notice: {holiday_occasion}', body: 'Please note that PURDCS branches will remain closed on {holiday_date} on account of {holiday_occasion}.', route: '/branch_info' },
+    { id: 11, code: 'NEW_PRODUCT_RATE', cat: 'GENERAL', mode: 'Manual', title: 'Announcement: Revised Interest Rates', body: 'PURDCS is pleased to announce revised attractive interest rates up to {max_rate}% on Fixed Deposits and new rates for Loans.', route: '/deposit_details' },
+    { id: 12, code: 'DORMANT_WARNING', cat: 'ACCOUNT', mode: 'Auto', title: 'Important: Inactive Account Warning', body: 'Dear {customer_name}, no transactions recorded in Account {account_no} for over {inactive_period}. Perform a txn to prevent dormancy.', route: '/statement' },
+    { id: 13, code: 'UNCLAIMED_FUNDS', cat: 'ACCOUNT', mode: 'Manual', title: 'Notice: Unclaimed Funds', body: 'Dear {customer_name}, records indicate an unclaimed balance of Rs. {amount} under Account {account_no}. Visit branch with ID.', route: '/statement' }
+  ];
+
+  let historyDataTableInstance = null;
+
+  $(document).ready(function() {
+    applyTemplatePreset('DIVIDEND_DECLARED');
+    renderMasterTemplates();
+
+    if ($('#historyDataTable').length) {
+      historyDataTableInstance = $('#historyDataTable').DataTable({
+        responsive: true,
+        autoWidth: false,
+        order: [[0, 'desc']],
+        columns: [
+          { width: '6%', className: 'text-center' },
+          { width: '14%' },
+          { width: '12%' },
+          { width: '10%' },
+          { width: '38%' },
+          { width: '10%', className: 'text-center' },
+          { width: '5%', className: 'text-center' },
+          { width: '5%', className: 'text-center', orderable: false }
+        ]
+      });
+
+      // Crucial: Recalculate column widths when tab becomes visible
+      $('a[data-toggle="pill"], a[data-toggle="tab"]').on('shown.bs.tab', function(e) {
+        if (historyDataTableInstance) {
+          historyDataTableInstance.columns.adjust().responsive.recalc();
+        }
+      });
+
+      // Also recalculate on window resize
+      $(window).on('resize', function() {
+        if (historyDataTableInstance) {
+          historyDataTableInstance.columns.adjust().responsive.recalc();
+        }
+      });
+    }
   });
+
+  function applyTemplatePreset(typeCode) {
+    const p = PRESETS[typeCode];
+    if (!p) return;
+    $('#notifTitle').val(p.title);
+    $('#notifMessage').val(p.message);
+    $('#prioritySelect').val(p.priority);
+    $('#actionRoute').val(p.route);
+    updatePreview();
+  }
+
+  function updatePreview() {
+    const title = $('#notifTitle').val() || 'Notification Title';
+    const msg = $('#notifMessage').val() || 'Message text preview...';
+    const pri = $('#prioritySelect').val();
+
+    $('#mockInAppTitle').text(title);
+    $('#mockInAppBody').text(msg);
+    $('#mockPushTitle').text(title);
+    $('#mockPushBody').text(msg);
+
+    const card = $('#mockInAppCard');
+    if (pri === 'URGENT') card.css('border-left-color', '#DC2626');
+    else if (pri === 'HIGH') card.css('border-left-color', '#E5A93C');
+    else card.css('border-left-color', '#0284C7');
+  }
+
+  function switchPreviewMode(mode) {
+    if (mode === 'inapp') {
+      $('#previewInApp').show();
+      $('#previewPush').hide();
+    } else {
+      $('#previewInApp').hide();
+      $('#previewPush').show();
+    }
+  }
+
+  function toggleAudienceInputs(val) {
+    $('#branchInputGroup').toggle(val === 'BRANCH');
+    $('#custInputGroup').toggle(val === 'INDIVIDUAL');
+  }
+
+  function renderMasterTemplates() {
+    let html = '';
+    MASTER_TEMPLATES.forEach(t => {
+      html += `<tr>
+        <td><strong>${t.id}</strong></td>
+        <td><code>${t.code}</code></td>
+        <td><span class="badge badge-info">${t.cat}</span></td>
+        <td><span class="badge badge-${t.mode === 'Auto' ? 'warning' : 'success'}">${t.mode}</span></td>
+        <td class="font-weight-bold">${t.title}</td>
+        <td class="small text-muted">${t.body}</td>
+        <td><code>${t.route}</code></td>
+      </tr>`;
+    });
+    $('#templateTableBody').html(html);
+  }
+
+  async function handleSendManualNotification(e) {
+    e.preventDefault();
+    const btn = $('#btnSubmitNotif');
+    btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Sending...');
+
+    const payload = {
+      type_code: $('#notifTypeSelect').val(),
+      title: $('#notifTitle').val(),
+      message: $('#notifMessage').val(),
+      target_audience: $('#targetAudience').val(),
+      target_branch_code: $('#targetBranchCode').val(),
+      target_cust_id: $('#targetCustId').val(),
+      priority: $('#prioritySelect').val(),
+      action_route: $('#actionRoute').val(),
+      send_push: $('#sendPushCheck').is(':checked')
+    };
+
+    try {
+      const res = await fetch('/admin/notification/send_manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.suc === 1) {
+        alert('Notification dispatched successfully!\nFCM Push Targeted: ' + data.push_tokens_targeted);
+        window.location.reload();
+      } else {
+        alert('Failed: ' + (data.msg || 'Unknown error'));
+      }
+    } catch (err) {
+      alert('Error sending notification: ' + err.message);
+    } finally {
+      btn.prop('disabled', false).html('<i class="fas fa-paper-plane mr-1"></i> Send Notification Now');
+    }
+  }
+
+  async function runAutoJob(jobCode, mode) {
+    try {
+      const res = await fetch('/admin/notification/run_auto_job', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_code: jobCode, mode })
+      });
+      const data = await res.json();
+      if (data.suc === 1) {
+        if (mode === 'preview') {
+          showCandidateModal(jobCode, data.candidates_found || 0, data.preview_list || []);
+        } else {
+          alert('Auto Job Executed!\nNotifications created: ' + data.notifications_created + '\nPush sent: ' + data.push_sent);
+          window.location.reload();
+        }
+      } else {
+        alert('Job error: ' + (data.msg || ''));
+      }
+    } catch (err) {
+      alert('Network error: ' + err.message);
+    }
+  }
+
+  function showCandidateModal(jobCode, count, list) {
+    $('#autoJobModalTitle').html('<i class="fas fa-search mr-2"></i> Eligible Candidates for ' + jobCode + ' (' + count + ' found)');
+    let html = `<p class="text-muted">The background query identified ${count} eligible candidate accounts for alert:</p>`;
+    html += `<div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>Cust ID</th><th>Name</th><th>Account</th><th>Amount</th><th>Due Date</th></tr></thead><tbody>`;
+    if (list.length === 0) {
+      html += `<tr><td colspan="5" class="text-center text-muted">No pending candidates today.</td></tr>`;
+    } else {
+      list.forEach(c => {
+        html += `<tr><td><strong>${c.CUST_ID || '-'}</strong></td><td>${c.CUST_NAME || 'Member'}</td><td>${c.ACCOUNT_NO || '-'}</td><td>₹${c.AMOUNT || '0'}</td><td>${c.DUE_DATE || c.DAYS || '-'}</td></tr>`;
+      });
+    }
+    html += `</tbody></table></div>`;
+    html += `<div class="text-right mt-3"><button class="btn btn-primary" onclick="$('#autoJobModal').modal('hide'); runAutoJob('${jobCode}', 'execute');"><i class="fas fa-bolt mr-1"></i> Execute & Dispatch Alerts</button></div>`;
+    $('#autoJobModalBody').html(html);
+    $('#autoJobModal').modal('show');
+  }
+
+  function resetForm() {
+    $('#manualNotifForm')[0].reset();
+    applyTemplatePreset('DIVIDEND_DECLARED');
+    toggleAudienceInputs('ALL');
+  }
 </script>

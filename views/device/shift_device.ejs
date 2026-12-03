@@ -122,6 +122,7 @@
                       <th>Phone No</th>
                       <th>Customer ID</th>
                       <th>Member Name</th>
+                      <th>Account Status</th>
                       <th>Device Status</th>
                       <th>Platform</th>
                       <th>Last Login</th>
@@ -135,6 +136,15 @@
                       <td class="font-weight-bold"><%= dt.USER_CD %></td>
                       <td><%= dt.CUST_CD %></td>
                       <td><%= dt.USER_NAME %></td>
+                      <td>
+                        <% if (dt.ACTIVE_STATUS === 'L') { %>
+                          <span class="badge badge-danger px-2 py-1"><i class="fas fa-user-lock mr-1"></i> Locked</span>
+                        <% } else if (dt.ACTIVE_STATUS === 'D') { %>
+                          <span class="badge badge-secondary px-2 py-1"><i class="fas fa-ban mr-1"></i> Deactive</span>
+                        <% } else { %>
+                          <span class="badge badge-success px-2 py-1"><i class="fas fa-check-circle mr-1"></i> Active</span>
+                        <% } %>
+                      </td>
                       <td>
                         <% if (dt.DEVICE_ID && dt.DEVICE_ID !== 'null' && dt.DEVICE_ID !== '') { %>
                           <span class="badge badge-success px-2 py-1">
@@ -155,6 +165,11 @@
                       </td>
                       <td><%= dt.LAST_LOGIN ? dateFormat(dt.LAST_LOGIN, "dd/mm/yyyy HH:MM") : 'Never' %></td>
                       <td>
+                        <% if (dt.ACTIVE_STATUS === 'L') { %>
+                          <a href="unlock_user?id=<%= dt.USER_CD %>" onclick="return confirm('Unlock account for <%= dt.USER_NAME %> (<%= dt.USER_CD %>)? Failed login attempts will be reset.');" class="btn btn-success btn-sm font-weight-bold mr-1" title="Unlock Account">
+                            <i class="fas fa-unlock mr-1"></i> Unlock
+                          </a>
+                        <% } %>
                         <% if (dt.DEVICE_ID && dt.DEVICE_ID !== 'null' && dt.DEVICE_ID !== '') { %>
                           <button
                             type="button"
@@ -173,7 +188,7 @@
                     </tr>
                     <% i++; }) } else { %>
                     <tr>
-                      <td colspan="8" class="text-center">No user records found</td>
+                      <td colspan="9" class="text-center">No user records found</td>
                     </tr>
                     <% } %>
                   </tbody>

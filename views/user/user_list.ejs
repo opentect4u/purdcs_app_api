@@ -46,6 +46,7 @@
                       <th>Phone No</th>
                       <th>Customer ID</th>
                       <th>Name</th>
+                      <th>Account Status</th>
                       <th>Device Status</th>
                       <th>Terms</th>
                       <th>Last Login</th>
@@ -60,6 +61,15 @@
                       <td class="font-weight-bold"><%= dt.USER_CD %></td>
                       <td><%= dt.CUST_CD %></td>
                       <td><%= dt.USER_NAME %></td>
+                      <td>
+                        <% if (dt.ACTIVE_STATUS === 'L') { %>
+                          <span class="badge badge-danger px-2 py-1"><i class="fas fa-user-lock mr-1"></i> Locked</span>
+                        <% } else if (dt.ACTIVE_STATUS === 'D') { %>
+                          <span class="badge badge-secondary px-2 py-1"><i class="fas fa-ban mr-1"></i> Deactive</span>
+                        <% } else { %>
+                          <span class="badge badge-success px-2 py-1"><i class="fas fa-check-circle mr-1"></i> Active</span>
+                        <% } %>
+                      </td>
                       <td>
                         <% if (dt.DEVICE_ID && dt.DEVICE_ID !== 'null' && dt.DEVICE_ID !== '') { %>
                           <span class="badge badge-success px-2 py-1"><i class="fas fa-lock mr-1"></i> Bound (<%= dt.DEVICE_TYPE || 'Device' %>)</span>
@@ -76,8 +86,13 @@
                       </td>
                       <td><%= dt.LAST_LOGIN ? dateFormat(dt.LAST_LOGIN, "dd/mm/yyyy") : '' %></td>
                       <td>
+                        <% if (dt.ACTIVE_STATUS === 'L') { %>
+                          <a href="unlock_user?id=<%= dt.USER_CD %>" onclick="return confirm('Are you sure you want to unlock account for <%= dt.USER_NAME %> (<%= dt.USER_CD %>)? Failed login attempts will be reset.');" class="btn btn-success btn-sm font-weight-bold mr-1" title="Unlock Account">
+                            <i class="fas fa-unlock mr-1"></i> Unlock
+                          </a>
+                        <% } %>
                         <% if (dt.DEVICE_ID && dt.DEVICE_ID !== 'null' && dt.DEVICE_ID !== '') { %>
-                          <a href="reset_device?id=<%= dt.USER_CD %>" onclick="return confirm('Are you sure you want to shift/reset device binding for <%= dt.USER_NAME %> (<%= dt.USER_CD %>)? The member will be able to bind their new phone on next login.');" class="btn btn-warning btn-sm font-weight-bold" title="Shift / Release Device Binding">
+                          <a href="reset_device?id=<%= dt.USER_CD %>" onclick="return confirm('Are you sure you want to shift/reset device binding for <%= dt.USER_NAME %> (<%= dt.USER_CD %>)? The member will be able to bind their new phone on next login.');" class="btn btn-warning btn-sm font-weight-bold mr-1" title="Shift / Release Device Binding">
                             <i class="fas fa-sync-alt mr-1"></i> Shift Device
                           </a>
                         <% } %>
@@ -88,7 +103,7 @@
                     </tr>
                     <% i++; }) }else{ %>
                     <tr>
-                      <td colspan="8" class="text-center">No data found</td>
+                      <td colspan="9" class="text-center">No data found</td>
                     </tr>
                     <% } %>
                   </tbody>

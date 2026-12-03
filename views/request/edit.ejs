@@ -6,102 +6,467 @@
     <div class="container-fluid">
       <div class="row mb-2">
         <div class="col-sm-6">
-          <h1><%= heading %></h1>
+          <h1 class="m-0 text-dark"><i class="fas fa-tasks text-primary mr-2"></i><%= heading %></h1>
+        </div>
+        <div class="col-sm-6">
+          <ol class="breadcrumb float-sm-right">
+            <li class="breadcrumb-item"><a href="/admin/dashboard">Home</a></li>
+            <li class="breadcrumb-item"><a href="/admin/request">Service Requests</a></li>
+            <li class="breadcrumb-item active">Process Request</li>
+          </ol>
         </div>
       </div>
     </div>
-    <!-- /.container-fluid -->
   </section>
 
   <!-- Main content -->
   <section class="content">
     <div class="container-fluid">
       <% if(message){ %>
-      <div class="alert alert-<%= message.type; %> alert-dismissible fade show" role="alert">
-        <strong><%= message.message; %></strong>
+      <div class="alert alert-<%= message.type; %> alert-dismissible fade show shadow-sm" role="alert">
+        <strong><i class="fas fa-info-circle mr-1"></i> <%= message.message; %></strong>
         <button type="button" class="close" data-dismiss="alert" aria-label="Close">
           <span aria-hidden="true">&times;</span>
         </button>
       </div>
       <% } %>
-      <!-- SELECT2 EXAMPLE -->
-      <div class="card card-default">
-        <div class="card-header">
-          <h3 class="card-title"><%= sub_heading %></h3>
+
+      <% if (!req_data) { %>
+        <div class="alert alert-warning">
+          <i class="fas fa-exclamation-triangle mr-1"></i> No request details found for the selected ID.
+          <a href="/admin/request" class="btn btn-sm btn-dark ml-3">Back to Request List</a>
         </div>
-        <!-- /.card-header -->
-        <div class="card-body">
-          <form action="/admin/request_edit" method="post">
-            <div class="row">
-              <div class="col-md-3 row">
-                <div class="col-md-6"><b>Customer ID: </b></div>
-                <div class="col-md-6"><%= req_data ? req_data.REQ_CUST_ID : '' %></div>
-              </div>
-              <div class="col-md-3 row">
-                <div class="col-md-6"><b>Email: </b></div>
-                <div class="col-md-6"><%= req_data ? req_data.EMAIL : '' %></div>
+      <% } else { 
+        var srNo = req_data.SR_NO || ('SR-' + req_data.SL_NO);
+        var reqTitle = req_data.REQ_TYPE_NAME;
+        if (!reqTitle) {
+          if (req_data.REQ_FLAG == 'P') reqTitle = 'Passbook Request';
+          else if (req_data.REQ_FLAG == 'Q') reqTitle = 'Cheque Book Request';
+          else if (req_data.REQ_FLAG == 'A') reqTitle = 'Account Statement Request';
+          else reqTitle = req_data.REQ_FLAG || 'Service Request';
+        }
+
+        var currentStatus = req_data.UPDATE_FLAG || 'P';
+        var statusBadge = 'badge-warning';
+        var statusText = 'Pending Review';
+        if (currentStatus == 'A') { statusBadge = 'badge-success'; statusText = 'Approved / Resolved'; }
+        else if (currentStatus == 'W') { statusBadge = 'badge-info'; statusText = 'In-Progress / Under Review'; }
+        else if (currentStatus == 'R') { statusBadge = 'badge-danger'; statusText = 'Rejected'; }
+        else if (currentStatus == 'E') { statusBadge = 'badge-danger'; statusText = 'Escalated'; }
+        else if (currentStatus == 'C') { statusBadge = 'badge-secondary'; statusText = 'Closed & Confirmed'; }
+
+        // Parse JSON dynamic fields safely
+        var reqDetailsObj = null;
+        if (req_data.REQ_DETAILS) {
+          try {
+            if (typeof req_data.REQ_DETAILS === 'string' && req_data.REQ_DETAILS.trim().startsWith('{')) {
+              reqDetailsObj = JSON.parse(req_data.REQ_DETAILS);
+            }
+          } catch(e) {}
+        }
+      %>
+
+      <!-- Feature 1 & 2 & 3: Unique SR Number, Submission Date & Status Header Banner -->
+      <div class="card card-outline card-primary shadow-sm mb-3">
+        <div class="card-body py-3">
+          <div class="row align-items-center">
+            <div class="col-md-7">
+              <span class="text-muted text-uppercase font-weight-bold small">Service Request Tracking Number</span>
+              <div class="d-flex align-items-center mt-1">
+                <h3 class="m-0 font-weight-bold text-primary mr-3 text-monospace"><%= srNo %></h3>
+                <span class="badge <%= statusBadge %> px-3 py-2" style="font-size: 0.95rem;">
+                  <i class="fas fa-circle mr-1" style="font-size: 0.65rem;"></i> <%= statusText %>
+                </span>
+                <% if(req_data.ESCALATED_FLAG == 'Y'){ %>
+                  <span class="badge badge-danger px-2 py-1 ml-2"><i class="fas fa-fire mr-1"></i> ESCALATED</span>
+                <% } %>
+                <% if(req_data.CLOSURE_CONFIRM_FLAG == 'Y'){ %>
+                  <span class="badge badge-success px-2 py-1 ml-2"><i class="fas fa-check-double mr-1"></i> CLOSED</span>
+                <% } %>
               </div>
             </div>
-            <div class="row">
-              <div class="col-md-3 row">
-                <div class="col-md-6"><b>A/C Type: </b></div>
-                <div class="col-md-6"><%= req_data ? req_data.ACC_TYPE_NAME : '' %></div>
+            <div class="col-md-5 text-md-right mt-3 mt-md-0">
+              <div class="text-muted small">
+                <i class="far fa-calendar-alt mr-1"></i> Submitted On:
+                <strong class="text-dark"><%= dateFormat(req_data.REQ_DT, "dd/mm/yyyy") %></strong>
               </div>
-              <div class="col-md-3 row">
-                <div class="col-md-6"><b>A/C No.: </b></div>
-                <div class="col-md-6"><%= req_data ? req_data.ACC_NO : '' %></div>
-              </div>
-            </div>
-            <% if(req_data.REQ_FLAG == 'A'){ %>
-            <div class="row">
-              <div class="col-md-3 row">
-                <div class="col-md-6"><b>From: </b></div>
-                <div class="col-md-6"><%= req_data ? dateFormat(req_data.FRM_DT, "dd/mm/yyyy") : '' %></div>
-              </div>
-              <div class="col-md-3 row">
-                <div class="col-md-6"><b>To: </b></div>
-                <div class="col-md-6"><%= req_data ? dateFormat(req_data.TO_DT, "dd/mm/yyyy") : '' %></div>
+              <div class="text-muted small mt-1">
+                <i class="fas fa-hourglass-half mr-1 text-warning"></i> Expected Completion (SLA):
+                <strong class="text-dark">
+                  <%= req_data.EXP_COMPLETION_DT ? dateFormat(req_data.EXP_COMPLETION_DT, "dd/mm/yyyy") : 'Standard (2-3 Days)' %>
+                </strong>
               </div>
             </div>
-            <% } %>
-            <div class="row">
-              <div class="col-md-5">
-                <div class="form-group">
-                  <label for="update_flag" class="col-form-label">Status</label>
-                  <select name="update_flag" id="update_flag" class="form-control select2" required>
-                    <option>Default select</option>
-                    <option value="P" <%= req_data ? (req_data.UPDATE_FLAG == 'P' ? 'selected' : '') : '' %>>Pending</option>
-                    <option value="A" <%= req_data ? (req_data.UPDATE_FLAG == 'A' ? 'selected' : '') : '' %>>Accepted</option>
-                    <option value="R" <%= req_data ? (req_data.UPDATE_FLAG == 'R' ? 'selected' : '') : '' %>>Resolve</option>
-                  </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <!-- Left Column: Customer Info & Request Details -->
+        <div class="col-lg-6">
+          <!-- Customer & Account Profile Card -->
+          <div class="card card-outline card-info shadow-sm mb-3">
+            <div class="card-header bg-light">
+              <h5 class="card-title font-weight-bold mb-0">
+                <i class="fas fa-user-circle text-info mr-2"></i>Customer & Account Overview
+              </h5>
+            </div>
+            <div class="card-body p-0">
+              <table class="table table-sm table-striped mb-0">
+                <tbody>
+                  <tr>
+                    <td class="font-weight-bold text-muted pl-3" style="width: 35%">Customer Name</td>
+                    <td><strong><%= req_data.FIRST_NAME || 'Registered Bank Customer' %></strong></td>
+                  </tr>
+                  <tr>
+                    <td class="font-weight-bold text-muted pl-3">Customer ID</td>
+                    <td><span class="badge badge-secondary p-1 font-weight-bold"><%= req_data.REQ_CUST_ID %></span></td>
+                  </tr>
+                  <tr>
+                    <td class="font-weight-bold text-muted pl-3">Contact Phone</td>
+                    <td><a href="tel:<%= req_data.PHONE %>" class="text-dark"><i class="fas fa-phone mr-1 text-success"></i><%= req_data.PHONE || 'N/A' %></a></td>
+                  </tr>
+                  <tr>
+                    <td class="font-weight-bold text-muted pl-3">Email Address</td>
+                    <td><a href="mailto:<%= req_data.EMAIL %>" class="text-dark"><i class="fas fa-envelope mr-1 text-primary"></i><%= req_data.EMAIL || 'N/A' %></a></td>
+                  </tr>
+                  <tr>
+                    <td class="font-weight-bold text-muted pl-3">Account Type</td>
+                    <td><%= req_data.ACC_TYPE_NAME || 'Deposit / Savings' %></td>
+                  </tr>
+                  <tr>
+                    <td class="font-weight-bold text-muted pl-3">Account Number</td>
+                    <td>
+                      <% if(req_data.ACC_NO){ %>
+                        <span class="badge badge-dark text-monospace p-1" style="font-size: 0.9rem;"><%= req_data.ACC_NO %></span>
+                      <% } else { %>
+                        <span class="text-muted">Not Account Specific</span>
+                      <% } %>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="font-weight-bold text-muted pl-3">Assigned Branch</td>
+                    <td>
+                      <span class="badge badge-light border text-dark">
+                        <i class="fas fa-building mr-1 text-primary"></i> <%= req_data.BRANCH_NAME || 'Head Office Branch' %>
+                      </span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Request Specific Banking Form Fields -->
+          <div class="card card-outline card-primary shadow-sm mb-3">
+            <div class="card-header bg-light">
+              <h5 class="card-title font-weight-bold mb-0">
+                <i class="fas fa-file-invoice text-primary mr-2"></i><%= reqTitle %> - Form Parameters
+              </h5>
+            </div>
+            <div class="card-body">
+              <% if(req_data.REQ_FLAG == 'A' && (req_data.FRM_DT || req_data.TO_DT)){ %>
+                <div class="callout callout-info mb-3">
+                  <h6><i class="fas fa-calendar-check mr-1"></i> Statement Period Requested</h6>
+                  <p class="mb-0">
+                    <strong>From:</strong> <%= req_data.FRM_DT ? dateFormat(req_data.FRM_DT, "dd/mm/yyyy") : 'Start' %> 
+                    <strong class="ml-3">To:</strong> <%= req_data.TO_DT ? dateFormat(req_data.TO_DT, "dd/mm/yyyy") : 'Today' %>
+                  </p>
                 </div>
-              </div>
-            </div>
-            <div class="row">
-              <div class="col-md-10">
-                <div class="form-group">
-                  <label for="remarks" class="col-form-label">Remarks</label>
-                  <div class="col-sm-11">
-                    <textarea name="remarks" id="remarks" class="form-control" aria-label="With textarea">
-<%= req_data ? req_data.REMARKS : '' %></textarea>
+              <% } %>
+
+              <% if (reqDetailsObj && Object.keys(reqDetailsObj).length > 0) { %>
+                <div class="table-responsive">
+                  <table class="table table-bordered table-sm">
+                    <thead class="thead-light">
+                      <tr>
+                        <th style="width: 45%">Field / Attribute</th>
+                        <th>Submitted Value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <% Object.keys(reqDetailsObj).forEach(function(key) { 
+                        var val = reqDetailsObj[key];
+                        // Convert camelCase or snake_case key to title case
+                        var readableKey = key.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1');
+                        readableKey = readableKey.charAt(0).toUpperCase() + readableKey.slice(1);
+                      %>
+                        <tr>
+                          <td class="font-weight-bold text-muted"><%= readableKey %></td>
+                          <td>
+                            <% if (typeof val === 'boolean') { %>
+                              <span class="badge <%= val ? 'badge-success' : 'badge-secondary' %>"><%= val ? 'YES' : 'NO' %></span>
+                            <% } else if (typeof val === 'object' && val !== null) { %>
+                              <pre class="m-0 small" style="white-space: pre-wrap;"><%= JSON.stringify(val, null, 2) %></pre>
+                            <% } else { %>
+                              <span class="font-weight-bold text-dark"><%= val %></span>
+                            <% } %>
+                          </td>
+                        </tr>
+                      <% }); %>
+                    </tbody>
+                  </table>
+                </div>
+              <% } else if (req_data.REQ_DETAILS) { %>
+                <div class="alert alert-light border">
+                  <strong>Additional Details:</strong>
+                  <p class="mb-0 mt-1"><%= req_data.REQ_DETAILS %></p>
+                </div>
+              <% } else { %>
+                <p class="text-muted mb-0"><i class="fas fa-info-circle mr-1"></i> Standard request parameters submitted via mobile app.</p>
+              <% } %>
+
+              <% if(req_data.REMARKS){ %>
+                <div class="mt-3">
+                  <label class="font-weight-bold text-muted small text-uppercase">Customer Remarks / Instructions:</label>
+                  <div class="p-2 bg-light rounded border text-secondary font-italic">
+                    "<%= req_data.REMARKS %>"
                   </div>
                 </div>
+              <% } %>
+            </div>
+          </div>
+
+          <!-- Feature 7: Complete Status History / Audit Trail -->
+          <div class="card card-outline card-secondary shadow-sm mb-3">
+            <div class="card-header bg-light">
+              <h5 class="card-title font-weight-bold mb-0">
+                <i class="fas fa-history text-secondary mr-2"></i>Complete Status History & Audit Trail
+              </h5>
+            </div>
+            <div class="card-body">
+              <% if(history && history.length > 0){ %>
+                <div class="timeline">
+                  <% history.forEach(function(h) { 
+                    var histBadgeClass = 'bg-primary';
+                    var histIcon = 'fa-check';
+                    if (h.STATUS == 'P') { histBadgeClass = 'bg-warning'; histIcon = 'fa-clock'; }
+                    else if (h.STATUS == 'W') { histBadgeClass = 'bg-info'; histIcon = 'fa-spinner'; }
+                    else if (h.STATUS == 'A') { histBadgeClass = 'bg-success'; histIcon = 'fa-check-circle'; }
+                    else if (h.STATUS == 'R') { histBadgeClass = 'bg-danger'; histIcon = 'fa-times-circle'; }
+                    else if (h.STATUS == 'E') { histBadgeClass = 'bg-danger'; histIcon = 'fa-fire'; }
+                    else if (h.STATUS == 'C') { histBadgeClass = 'bg-secondary'; histIcon = 'fa-archive'; }
+                  %>
+                    <div>
+                      <i class="fas <%= histIcon %> <%= histBadgeClass %>"></i>
+                      <div class="timeline-item shadow-none border">
+                        <span class="time"><i class="fas fa-clock mr-1"></i><%= dateFormat(h.ACTION_AT, "dd/mm/yyyy hh:MM TT") %></span>
+                        <h3 class="timeline-header font-weight-bold text-dark">
+                          <%= h.STATUS_DESC || ('Status: ' + h.STATUS) %>
+                        </h3>
+                        <div class="timeline-body py-1 text-muted">
+                          <%= h.REMARKS || 'Status update logged.' %>
+                        </div>
+                        <div class="timeline-footer py-1 small text-muted">
+                          <i class="fas fa-user-edit mr-1"></i> Updated by: <strong><%= h.ACTION_BY || 'Branch Staff' %></strong>
+                        </div>
+                      </div>
+                    </div>
+                  <% }); %>
+                  <div>
+                    <i class="fas fa-clock bg-gray"></i>
+                  </div>
+                </div>
+              <% } else { %>
+                <p class="text-muted font-italic mb-0">
+                  <i class="fas fa-info-circle mr-1"></i> Initial request logged on <%= dateFormat(req_data.REQ_DT, "dd/mm/yyyy") %>. Audit trail will record subsequent status modifications.
+                </p>
+              <% } %>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Administrative Workflow Actions -->
+        <div class="col-lg-6">
+          <form action="/admin/request_edit" method="post" id="requestForm">
+            <input type="hidden" name="sl_no" value="<%= req_data.SL_NO %>" />
+
+            <!-- Processing Action Card -->
+            <div class="card card-outline card-success shadow-sm mb-3">
+              <div class="card-header bg-light">
+                <h5 class="card-title font-weight-bold mb-0">
+                  <i class="fas fa-cogs text-success mr-2"></i>Action & Lifecycle Management
+                </h5>
+              </div>
+              <div class="card-body">
+                <!-- Feature 3: Current Status -->
+                <div class="form-group">
+                  <label for="update_flag" class="font-weight-bold">
+                    <i class="fas fa-stream mr-1 text-primary"></i> Current Status <span class="text-danger">*</span>
+                  </label>
+                  <select name="update_flag" id="update_flag" class="form-control select2" required>
+                    <option value="P" <%= currentStatus == 'P' ? 'selected' : '' %>>🟡 Pending Review</option>
+                    <option value="W" <%= currentStatus == 'W' ? 'selected' : '' %>>🔵 In-Progress / Under Branch Processing</option>
+                    <option value="A" <%= currentStatus == 'A' ? 'selected' : '' %>>🟢 Approved / Resolved</option>
+                    <option value="R" <%= currentStatus == 'R' ? 'selected' : '' %>>🔴 Rejected</option>
+                    <option value="E" <%= currentStatus == 'E' ? 'selected' : '' %>>🟠 Escalated to Higher Branch / Head Office</option>
+                    <option value="C" <%= currentStatus == 'C' ? 'selected' : '' %>>⚪ Closed & Confirmed</option>
+                  </select>
+                  <small class="form-text text-muted">Selecting Closed will confirm closure with the customer.</small>
+                </div>
+
+                <div class="row">
+                  <!-- Feature 4: Assigned Branch -->
+                  <div class="col-md-6">
+                    <div class="form-group">
+                      <label for="branch_code" class="font-weight-bold">
+                        <i class="fas fa-building mr-1 text-primary"></i> Assigned Branch
+                      </label>
+                      <select name="branch_code" id="branch_code" class="form-control select2" onchange="updateBranchName()">
+                        <option value="">-- Select Branch --</option>
+                        <% if(branches && branches.length > 0){ 
+                          branches.forEach(function(b){ 
+                            var isSel = (req_data.BRANCH_CODE == b.BRN_CD) || (req_data.BRANCH_NAME == b.BRN_NAME);
+                        %>
+                          <option value="<%= b.BRN_CD %>" data-name="<%= b.BRN_NAME %>" <%= isSel ? 'selected' : '' %>>
+                            <%= b.BRN_NAME %> (<%= b.BRN_CD %>)
+                          </option>
+                        <% }); } else { %>
+                          <option value="100" selected>PURI HEAD OFFICE</option>
+                        <% } %>
+                      </select>
+                      <input type="hidden" name="branch_name" id="branch_name" value="<%= req_data.BRANCH_NAME || '' %>" />
+                    </div>
+                  </div>
+
+                  <!-- Feature 5: Expected Completion Date (SLA) -->
+                  <div class="col-md-6">
+                    <div class="form-group">
+                      <label for="exp_completion_dt" class="font-weight-bold">
+                        <i class="fas fa-calendar-alt mr-1 text-primary"></i> Expected Completion Date (SLA)
+                      </label>
+                      <input type="date" name="exp_completion_dt" id="exp_completion_dt" class="form-control" 
+                        value="<%= req_data.EXP_COMPLETION_DT ? dateFormat(req_data.EXP_COMPLETION_DT, 'yyyy-mm-dd') : '' %>" />
+                      <small class="form-text text-muted">Target SLA date for customer intimation.</small>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Feature 6: Remarks from the Branch -->
+                <div class="form-group">
+                  <label for="branch_remarks" class="font-weight-bold">
+                    <i class="fas fa-comment-alt mr-1 text-primary"></i> Remarks from the Branch
+                  </label>
+                  <textarea name="branch_remarks" id="branch_remarks" class="form-control" rows="3" 
+                    placeholder="Enter official resolution notes or status message visible to customer..."><%= req_data.BRANCH_REMARKS || '' %></textarea>
+                </div>
+
+                <!-- Internal Admin Remarks -->
+                <div class="form-group">
+                  <label for="remarks" class="font-weight-bold text-muted small text-uppercase">
+                    Internal Processing Notes
+                  </label>
+                  <input type="text" name="remarks" id="remarks" class="form-control" 
+                    value="<%= req_data.REMARKS || '' %>" placeholder="Optional internal notes..." />
+                </div>
               </div>
             </div>
-            <input type="hidden" name="sl_no" value="<%= req_data ? req_data.SL_NO : 0 %>" />
-            <center>
-              <button type="submit" class="btn btn-outline-success mt-4" id="submit">
-                Save
+
+            <!-- Feature 8: Escalation Option Card -->
+            <div class="card card-outline card-danger shadow-sm mb-3">
+              <div class="card-header bg-light d-flex justify-content-between align-items-center">
+                <h5 class="card-title font-weight-bold mb-0 text-danger">
+                  <i class="fas fa-exclamation-triangle mr-1"></i> Escalation Option
+                </h5>
+                <div class="custom-control custom-switch">
+                  <input type="checkbox" class="custom-control-input" id="escalated_flag" name="escalated_flag" value="Y" 
+                    <%= req_data.ESCALATED_FLAG == 'Y' ? 'checked' : '' %> onchange="toggleEscalation()" />
+                  <label class="custom-control-label font-weight-bold" for="escalated_flag">Escalate Request</label>
+                </div>
+              </div>
+              <div class="card-body" id="escalationSection" style="<%= req_data.ESCALATED_FLAG == 'Y' ? '' : 'display: none;' %>">
+                <div class="form-group">
+                  <label for="escalation_reason" class="font-weight-bold">Escalation Reason</label>
+                  <select name="escalation_reason" id="escalation_reason" class="form-control">
+                    <option value="">-- Select Reason --</option>
+                    <option value="SLA Breached" <%= req_data.ESCALATION_REASON == 'SLA Breached' ? 'selected' : '' %>>SLA Breached / Delayed Processing</option>
+                    <option value="Requires Head Office Approval" <%= req_data.ESCALATION_REASON == 'Requires Head Office Approval' ? 'selected' : '' %>>Requires Head Office Approval</option>
+                    <option value="Document Discrepancy" <%= req_data.ESCALATION_REASON == 'Document Discrepancy' ? 'selected' : '' %>>Document / Signature Discrepancy</option>
+                    <option value="Customer Dispute / Urgent" <%= req_data.ESCALATION_REASON == 'Customer Dispute / Urgent' ? 'selected' : '' %>>Customer Dispute / High Priority</option>
+                    <option value="Special Clearance Required" <%= req_data.ESCALATION_REASON == 'Special Clearance Required' ? 'selected' : '' %>>Special Operational Clearance Required</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="escalated_to" class="font-weight-bold">Escalated Authority</label>
+                  <input type="text" name="escalated_to" id="escalated_to" class="form-control" 
+                    value="<%= req_data.ESCALATED_TO || 'Head Office / Regional Officer' %>" placeholder="e.g. Branch Manager, HO Operations" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Feature 9: Closure Confirmation Card -->
+            <div class="card card-outline card-secondary shadow-sm mb-4">
+              <div class="card-header bg-light d-flex justify-content-between align-items-center">
+                <h5 class="card-title font-weight-bold mb-0 text-secondary">
+                  <i class="fas fa-check-double mr-1"></i> Closure Confirmation
+                </h5>
+                <div class="custom-control custom-switch">
+                  <input type="checkbox" class="custom-control-input" id="closure_confirm_flag" name="closure_confirm_flag" value="Y" 
+                    <%= req_data.CLOSURE_CONFIRM_FLAG == 'Y' ? 'checked' : '' %> onchange="toggleClosure()" />
+                  <label class="custom-control-label font-weight-bold" for="closure_confirm_flag">Confirm Closure</label>
+                </div>
+              </div>
+              <div class="card-body" id="closureSection" style="<%= req_data.CLOSURE_CONFIRM_FLAG == 'Y' ? '' : 'display: none;' %>">
+                <div class="form-group">
+                  <label for="closure_remarks" class="font-weight-bold">Closure Remarks / Resolution Summary</label>
+                  <textarea name="closure_remarks" id="closure_remarks" class="form-control" rows="2" 
+                    placeholder="Provide closing remarks and confirmation details..."><%= req_data.CLOSURE_REMARKS || '' %></textarea>
+                </div>
+                <% if(req_data.CLOSURE_CONFIRM_FLAG == 'Y'){ %>
+                  <div class="alert alert-success py-2 mb-0 small">
+                    <i class="fas fa-check-circle mr-1"></i> Request formally closed by <strong><%= req_data.CLOSED_BY || 'Admin' %></strong> on <%= dateFormat(req_data.CLOSED_AT, 'dd/mm/yyyy') %>.
+                  </div>
+                <% } %>
+              </div>
+            </div>
+
+            <!-- Submit & Action Buttons -->
+            <div class="text-center mb-5">
+              <button type="submit" class="btn btn-success btn-lg px-5 shadow font-weight-bold">
+                <i class="fas fa-save mr-2"></i> Save & Update Request
               </button>
-            </center>
+              <a href="/admin/request" class="btn btn-outline-secondary btn-lg ml-3 px-4">
+                <i class="fas fa-times mr-1"></i> Cancel
+              </a>
+            </div>
           </form>
         </div>
       </div>
-      <!-- /.card -->
+      <% } %>
     </div>
-    <!-- /.container-fluid -->
   </section>
-  <!-- /.content -->
 </div>
-<!-- /.content-wrapper -->
 <%- include('../template/footer'); %>
+
+<script>
+  function updateBranchName() {
+    var sel = document.getElementById("branch_code");
+    var opt = sel.options[sel.selectedIndex];
+    var name = opt.getAttribute("data-name") || "";
+    document.getElementById("branch_name").value = name;
+  }
+
+  function toggleEscalation() {
+    var chk = document.getElementById("escalated_flag").checked;
+    document.getElementById("escalationSection").style.display = chk ? "block" : "none";
+    if (chk) {
+      document.getElementById("update_flag").value = "E";
+    }
+  }
+
+  function toggleClosure() {
+    var chk = document.getElementById("closure_confirm_flag").checked;
+    document.getElementById("closureSection").style.display = chk ? "block" : "none";
+    if (chk) {
+      document.getElementById("update_flag").value = "C";
+    }
+  }
+
+  // Pre-fill branch name on load if empty
+  $(document).ready(function() {
+    var bName = document.getElementById("branch_name").value;
+    if (!bName) {
+      updateBranchName();
+    }
+  });
+</script>

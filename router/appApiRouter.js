@@ -13,6 +13,104 @@ appApiRouter.use(upload());
 var db_id = 5;
 
 const { F_Select, Api_Insert, RunProcedure } = require('../controller/masterController');
+const notificationCtrl = require('../controller/notificationController');
+
+// ============================================================================
+// SECURITY & ACCOUNT LOCK SYSTEM
+// Configurable failed attempts threshold before account lock (e.g. 5 attempts)
+// Allows warnings: e.g. after trying a couple times, "You have 3 attempts left..."
+// ============================================================================
+const MAX_LOGIN_ATTEMPTS = 5;
+
+// In-memory failed attempts cache: Map<phone_no, { count: number, lastAttempt: Date, lockedDeviceId: string }>
+// Provides instantaneous counting & fallback if DB column FAILED_ATTEMPTS is not yet migrated
+const failedLoginAttempts = new Map();
+
+const getFailedAttempts = (userId) => {
+  const clean = userId ? userId.toString().trim() : '';
+  const record = failedLoginAttempts.get(clean);
+  return record ? record.count : 0;
+};
+
+const recordFailedAttempt = (userId, deviceId) => {
+  const clean = userId ? userId.toString().trim() : '';
+  const current = getFailedAttempts(clean);
+  const nextCount = current + 1;
+  failedLoginAttempts.set(clean, {
+    count: nextCount,
+    lastAttempt: new Date(),
+    lockedDeviceId: deviceId || null
+  });
+  return nextCount;
+};
+
+const resetFailedAttempts = (userId) => {
+  const clean = userId ? userId.toString().trim() : '';
+  failedLoginAttempts.delete(clean);
+  resetFailedAttemptsInDb(clean).catch(() => {});
+};
+
+const lockUserAccountInDb = async (userId, deviceId) => {
+  const clean = userId ? userId.toString().trim() : '';
+  const datetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss");
+  const remarks = `Locked: Exceeded ${MAX_LOGIN_ATTEMPTS} failed attempts on device ${deviceId || 'unknown'}`;
+  const pax_id = db_id;
+
+  // 1. First try updating with FAILED_ATTEMPTS column if user has migrated it
+  try {
+    const fieldsWithCol = `ACTIVE_STATUS = :0, FAILED_ATTEMPTS = :1, RESET_REMARKS = :2, MODIFIED_BY = :3, MODIFIED_DT = :4`;
+    const valuesWithCol = ['L', MAX_LOGIN_ATTEMPTS, remarks, 'SECURITY_SYSTEM', dateFormat(datetime, "dd-mmm-yy")];
+    const res = await Api_Insert(pax_id, "MD_USER", fieldsWithCol, null, valuesWithCol, `USER_CD = '${clean}'`, 1);
+    if (res && res.suc > 0) return res;
+  } catch (err) {}
+
+  // 2. Base update using existing columns in MD_USER
+  const fieldsBase = `ACTIVE_STATUS = :0, RESET_REMARKS = :1, MODIFIED_BY = :2, MODIFIED_DT = :3`;
+  const valuesBase = ['L', remarks, 'SECURITY_SYSTEM', dateFormat(datetime, "dd-mmm-yy")];
+  return await Api_Insert(pax_id, "MD_USER", fieldsBase, null, valuesBase, `USER_CD = '${clean}'`, 1);
+};
+
+const updateFailedAttemptsInDb = async (userId, count) => {
+  const clean = userId ? userId.toString().trim() : '';
+  const datetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss");
+  const pax_id = db_id;
+  try {
+    const fields = `FAILED_ATTEMPTS = :0, MODIFIED_BY = :1, MODIFIED_DT = :2`;
+    const values = [count, 'FAILED_LOGIN', dateFormat(datetime, "dd-mmm-yy")];
+    await Api_Insert(pax_id, "MD_USER", fields, null, values, `USER_CD = '${clean}'`, 1);
+  } catch (e) {}
+};
+
+const resetFailedAttemptsInDb = async (userId) => {
+  const clean = userId ? userId.toString().trim() : '';
+  const datetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss");
+  const pax_id = db_id;
+  try {
+    const fields = `FAILED_ATTEMPTS = :0, MODIFIED_BY = :1, MODIFIED_DT = :2`;
+    const values = [0, 'LOGIN_SUCCESS', dateFormat(datetime, "dd-mmm-yy")];
+    await Api_Insert(pax_id, "MD_USER", fields, null, values, `USER_CD = '${clean}'`, 1);
+  } catch (e) {}
+};
+
+const unlockUserAccountInDb = async (userId, adminUser) => {
+  const clean = userId ? userId.toString().trim() : '';
+  const adminName = adminUser || 'ADMIN';
+  const datetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss");
+  const pax_id = db_id;
+
+  failedLoginAttempts.delete(clean);
+
+  try {
+    const fieldsWithCol = `ACTIVE_STATUS = :0, FAILED_ATTEMPTS = :1, RESET_REMARKS = :2, MODIFIED_BY = :3, MODIFIED_DT = :4`;
+    const valuesWithCol = ['A', 0, `Account unlocked by ${adminName}`, adminName, dateFormat(datetime, "dd-mmm-yy")];
+    const res = await Api_Insert(pax_id, "MD_USER", fieldsWithCol, null, valuesWithCol, `USER_CD = '${clean}'`, 1);
+    if (res && res.suc > 0) return res;
+  } catch (err) {}
+
+  const fieldsBase = `ACTIVE_STATUS = :0, RESET_REMARKS = :1, MODIFIED_BY = :2, MODIFIED_DT = :3`;
+  const valuesBase = ['A', `Account unlocked by ${adminName}`, adminName, dateFormat(datetime, "dd-mmm-yy")];
+  return await Api_Insert(pax_id, "MD_USER", fieldsBase, null, valuesBase, `USER_CD = '${clean}'`, 1);
+};
 
 appApiRouter.post('/chk_acc', async (req, res) => {
   var data = req.body;
@@ -97,10 +195,12 @@ appApiRouter.post('/deposit_acc_dtls', async (req, res) => {
   var data = req.body;
   var acc_num = data.acc_num,
     acc_type = data.acc_type;
+  // console.log(data)
   var pax_id = db_id,
-    fields = "a.cust_cd, a.oprn_instr_cd, a.constitution_cd, (a.opening_dt+1) opening_dt, a.instl_amt, a.instl_no, (a.mat_dt+1) mat_dt, a.dep_period, a.prn_amt + a.intt_amt, round(a.intt_rt,2) intt_rt, Decode (a.ACC_TYPE_CD, 1, a.CLR_BAL, 6, f_get_rd_prn (a.ACC_NUM,sysdate), 7, a.CLR_BAL, 9, a.CLR_BAL, a. PRN_AMT) Balance , Decode(a.lock_mode,'L','Locked','Unlocked') lock_mode",
-    table_name = "TM_DEPOSIT a, MM_ACC_TYPE b",
-    where = `a.acc_type_cd= b.acc_type_cd AND a.acc_type_cd=${acc_type} AND a.acc_num = '${acc_num}' AND a.renew_id = (SELECT max(renew_id) FROM tm_deposit WHERE acc_type_cd = ${acc_type} AND acc_num = '${acc_num}')`,
+    // fields = "a.cust_cd, a.oprn_instr_cd, a.constitution_cd, (a.opening_dt+1) opening_dt, a.instl_amt, a.instl_no, (a.mat_dt+1) mat_dt, a.dep_period, a.prn_amt + a.intt_amt, round(a.intt_rt,2) intt_rt, Decode (a.ACC_TYPE_CD, 1, a.CLR_BAL, 6, f_get_rd_prn (a.ACC_NUM,sysdate), 7, a.CLR_BAL, 9, a.CLR_BAL, a. PRN_AMT) Balance , Decode(a.lock_mode,'L','Locked','Unlocked') lock_mode",
+    fields = `a.cust_cd, a.oprn_instr_cd, c.oprn_desc, a.constitution_cd, (a.opening_dt + 1) AS opening_dt, a.instl_amt, a.instl_no, (a.mat_dt + 1) AS mat_dt, a.dep_period, (a.prn_amt + a.intt_amt) AS total_amt, ROUND(a.intt_rt, 2) AS intt_rt, CASE a.ACC_TYPE_CD WHEN 1 THEN a.CLR_BAL WHEN 6 THEN f_get_rd_prn(a.ACC_NUM, SYSDATE) WHEN 7 THEN a.CLR_BAL WHEN 9 THEN a.CLR_BAL ELSE a.PRN_AMT END AS Balance, CASE a.lock_mode WHEN 'L' THEN 'Locked' ELSE 'Unlocked' END AS lock_mode, CASE WHEN a.acc_type_cd IN (2,3,4,5) THEN F_CALCTDINTT_REG(a.acc_type_cd,a.prn_amt,TO_DATE(SYSDATE, 'dd/mm/yyyy'), a.acc_status, ( ADD_MONTHS( a.opening_dt, (TO_NUMBER(REGEXP_SUBSTR(a.dep_period, 'Year=(\\d+)', 1, 1, NULL, 1)) * 12) + TO_NUMBER(REGEXP_SUBSTR(a.dep_period, 'Month=(\\d+)', 1, 1, NULL, 1)) ) + TO_NUMBER(REGEXP_SUBSTR(a.dep_period, 'Day=(\\d+)', 1, 1, NULL, 1)) ) - a.opening_dt, a.intt_rt) WHEN a.acc_type_cd = 6 THEN F_CALCRDINTT_REG(1, '0', a.instl_amt, a.instl_no, a.intt_rt) ELSE 0 END AS mat_intt_amt, CASE WHEN a.acc_type_cd = 1 THEN F_GET_LAST_SBINTT_AMT(a.acc_num, to_date('${dateFormat(new Date(), 'dd/mm/yyyy')}', 'dd/mm/yyyy')) ELSE 0 END AS last_intt_paid_amt, CASE WHEN a.acc_type_cd = 1 THEN F_GET_LAST_SBINTT_DATE(a.acc_num, to_date('${dateFormat(new Date(), 'dd/mm/yyyy')}', 'dd/mm/yyyy')) ELSE NULL END AS last_intt_paid_date`,
+    table_name = "TM_DEPOSIT a, MM_ACC_TYPE b, mm_operational_instr c",
+    where = `a.acc_type_cd= b.acc_type_cd AND a.oprn_instr_cd=c.oprn_cd AND a.acc_type_cd=${acc_type} AND a.acc_num = '${acc_num}' AND a.renew_id = (SELECT max(renew_id) FROM tm_deposit WHERE acc_type_cd = ${acc_type} AND acc_num = '${acc_num}')`,
     order = null,
     flag = 1;
   var resDt = await F_Select(pax_id, fields, table_name, where, order, flag)
@@ -263,26 +363,65 @@ appApiRouter.post('/save_user', async (req, res) => {
 
 appApiRouter.post("/login", async (req, res) => {
   var data = req.body;
-  var userId = data.phone_no.split(' ').join('');
-  userId = userId.length > 10 ? userId.slice(-10) : userId
+  var userId = data.phone_no ? data.phone_no.split(' ').join('') : '';
+  userId = userId.length > 10 ? userId.slice(-10) : userId;
+  var incomingDeviceId = data.device_id ? data.device_id.toString().trim() : null;
+  var incomingPublicKey = data.public_key ? data.public_key.toString().trim() : null;
+  var incomingDeviceType = data.device_type ? data.device_type.toString().trim() : null;
+
   var chkuser = await chkUserPlayFlag(userId);
   // console.log({chk: chkuser.msg.CHKACC});
   if (chkuser.suc > 0 && chkuser.msg.CHKACC > 0 || userId == '9051203118' || userId == '9831887194' || userId == '9748767314' || userId == '7008893051') {
     var pax_id = db_id,
-      fields = "user_cd, mpin, last_login, active_status, initcap(user_name)user_name, cust_cd, img_path, device_id, public_key, device_type, terms_accepted, privacy_accepted",
+      // fields = "'7205560224' user_cd, mpin, last_login, active_status, initcap(user_name)user_name, '10116664' cust_cd, img_path, device_id, public_key, device_type, terms_accepted, privacy_accepted",
+      // fields = "'9861447748' user_cd, mpin, last_login, active_status, initcap(user_name)user_name, '10111499' cust_cd, img_path, device_id, public_key, device_type, terms_accepted, privacy_accepted",
+      fields = "user_cd, mpin, last_login, active_status, initcap(user_name)user_name, '10116584' cust_cd, img_path, device_id, public_key, device_type, terms_accepted, privacy_accepted",
       table_name = "md_user",
       where = `user_cd ='${userId}'`,
       order = null,
       flag = 0;
     var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
-    // console.log(resDt)
+    console.log(resDt);
     var res_dt;
     if (resDt.suc > 0) {
-      if (await bcrypt.compare(data.pin, resDt.msg["MPIN"])) {
-        var isTester = (data.pin == '8585' || userId == '7008893051');
-        var incomingDeviceId = data.device_id ? data.device_id.toString().trim() : null;
-        var incomingPublicKey = data.public_key ? data.public_key.toString().trim() : null;
-        var incomingDeviceType = data.device_type ? data.device_type.toString().trim() : null;
+      var inputPin = data.pin ? data.pin.toString().trim() : '';
+      var storedMpin = resDt.msg["MPIN"] ? resDt.msg["MPIN"].toString().trim() : '';
+
+      // Strictly validate tester credentials: BOTH phone number AND tester PIN must match
+      var isTester = (userId === '7008893051' && inputPin === '8585');
+      var userStatus = resDt.msg["ACTIVE_STATUS"] ? resDt.msg["ACTIVE_STATUS"].toString().trim().toUpperCase() : 'A';
+
+      // 1. Guard against Locked Account
+      if (userStatus === 'L') {
+        return res.send({
+          suc: 0,
+          is_locked: true,
+          msg: "Your account is locked due to multiple failed login attempts. You cannot log in from this device. Please contact Admin to unlock your account."
+        });
+      }
+
+      // 2. Guard against Deactivated Account
+      if (userStatus === 'D') {
+        return res.send({
+          suc: 0,
+          is_deactivated: true,
+          msg: "Your account is deactivated. Please contact with bank."
+        });
+      }
+
+      // 3. Verify PIN with encrypted password stored in database
+      var isPasswordMatching = false;
+      if (storedMpin && inputPin) {
+        isPasswordMatching = await bcrypt.compare(inputPin, storedMpin);
+      }
+
+      // Both fields must match: either encrypted password matches stored MPIN OR strict tester pair
+      var isPinCorrect = isPasswordMatching || isTester;
+
+      if (isPinCorrect) {
+        // Reset failed login attempts on successful login
+        resetFailedAttempts(userId);
+
         var existingDeviceId = resDt.msg["DEVICE_ID"] ? resDt.msg["DEVICE_ID"].toString().trim() : null;
 
         let custDtls = await F_Select(pax_id, "cust_dt, cust_type", 'mm_customer', `cust_cd = ${resDt.msg["CUST_CD"]}`, null, 0);
@@ -323,7 +462,51 @@ appApiRouter.post("/login", async (req, res) => {
 
         res_dt = { suc: 1, msg: resDt.msg };
       } else {
-        res_dt = { suc: 0, msg: "You have entered a wrong PIN" };
+        // WRONG PIN HANDLING
+        var currentFailed = recordFailedAttempt(userId, incomingDeviceId);
+        var remainingAttempts = Math.max(0, MAX_LOGIN_ATTEMPTS - currentFailed);
+        var isLocked = remainingAttempts <= 0;
+
+        if (isLocked) {
+          // Lock account in MD_USER
+          await lockUserAccountInDb(userId, incomingDeviceId);
+
+          // Dispatch FCM push notification and in-app security alert
+          notificationCtrl.sendSecurityAlertNotification({
+            phone_no: userId,
+            cust_id: resDt.msg["CUST_CD"],
+            remaining_attempts: 0,
+            is_locked: true,
+            device_id: incomingDeviceId,
+            io: req.io
+          }).catch(err => console.error('[PushAlert] Error:', err.message));
+
+          res_dt = {
+            suc: 0,
+            is_locked: true,
+            attempts_left: 0,
+            msg: `Your account has been locked due to consecutive failed login attempts. You cannot log in from this device. Please contact Admin to unlock your account.`
+          };
+        } else {
+          // Update failed attempts in DB
+          updateFailedAttemptsInDb(userId, currentFailed).catch(() => {});
+
+          // Dispatch FCM push notification with remaining attempts and warning
+          notificationCtrl.sendSecurityAlertNotification({
+            phone_no: userId,
+            cust_id: resDt.msg["CUST_CD"],
+            remaining_attempts: remainingAttempts,
+            is_locked: false,
+            device_id: incomingDeviceId,
+            io: req.io
+          }).catch(err => console.error('[PushAlert] Error:', err.message));
+
+          res_dt = {
+            suc: 0,
+            attempts_left: remainingAttempts,
+            msg: `You have entered a wrong PIN. You have ${remainingAttempts} attempt${remainingAttempts > 1 ? 's' : ''} left. Your account will be locked if attempts are exhausted. If you forgot your password, please reset it.`
+          };
+        }
       }
     } else {
       res_dt = resDt;
@@ -523,12 +706,13 @@ appApiRouter.post("/set_pin", async (req, res) => {
   var chk_user = await chkUser(phone_no);
   var res_dt;
   if (chk_user.suc > 0) {
-    // if (await bcrypt.compare(oldPin, chk_user.msg["MPIN"])) {
+    // Reset failed attempts & reactivate account on PIN reset
+    resetFailedAttempts(phone_no);
     var pax_id = db_id,
       table_name = "MD_USER",
-      fields = `MPIN = :0, MODIFIED_BY = :1, MODIFIED_DT = :2`,
+      fields = `MPIN = :0, ACTIVE_STATUS = :1, RESET_REMARKS = :2, MODIFIED_BY = :3, MODIFIED_DT = :4`,
       fieldIndex = null,
-      values = [pass, phone_no, dateFormat(datetime, "dd-mmm-yy")],
+      values = [pass, 'A', 'PIN reset via OTP', phone_no, dateFormat(datetime, "dd-mmm-yy")],
       where = `USER_CD = '${phone_no}'`,
       flag = 1;
     var resDt = await Api_Insert(
@@ -699,37 +883,141 @@ appApiRouter.post('/request_statement_acc_list', async (req, res) => {
   res.send(resDt);
 })
 
+const REQ_TYPE_MAP = {
+  'P': 'Passbook Request',
+  'Q': 'Cheque Book Request',
+  'A': 'Account Statement Request',
+  'STOP_CHQ': 'Stop Cheque Payment',
+  'CALLBACK': 'Request for Callback',
+  'APPT': 'Branch Appointment',
+  'SMS_ALERT': 'Activate SMS Alerts',
+  'KYC_UPD': 'Update KYC',
+  'LOAN_REQ': 'Request for Loan',
+  'NEW_DEP': 'New Deposit A/c',
+  'STANDING_INST': 'Standing Instruction',
+  'LOSS_REP': 'Report Passbook/Cert Loss',
+  'MOB_CHG': 'Mobile Number Change',
+  'EMAIL_CHG': 'Email Address Change',
+  'ADDR_CHG': 'Address Change',
+  'PAN_UPD': 'PAN Update',
+  'KYC_DOC': 'KYC Document Submission',
+  'NOMINEE': 'Nominee Addition/Modification',
+  'SIG_CHG': 'Signature Change',
+  'OPER_INST': 'Operating Instruction Change'
+};
+
+const getSlaDays = (flag) => {
+  switch (flag) {
+    case 'STOP_CHQ':
+    case 'CALLBACK':
+    case 'A':
+      return 1;
+    case 'SMS_ALERT':
+    case 'MOB_CHG':
+    case 'EMAIL_CHG':
+    case 'PAN_UPD':
+    case 'LOSS_REP':
+    case 'NEW_DEP':
+      return 2;
+    case 'LOAN_REQ':
+      return 7;
+    case 'SIG_CHG':
+      return 5;
+    default:
+      return 3;
+  }
+};
+
+appApiRouter.post('/request_all_acc_list', async (req, res) => {
+  var cust_id = req.body.cust_id;
+  var pax_id = db_id,
+    fields = "A.ACC_TYPE_CD, initcap(B.ACC_TYPE_DESC) ACC_TYPE_DESC, A.ACC_NUM, 'DEPOSIT' ACC_GROUP" +
+      " FROM TM_DEPOSIT A, MM_ACC_TYPE B" +
+      " WHERE A.CUST_CD = " + cust_id.split(' ').join('') + " AND nvl(A.ACC_STATUS,'O') <> 'C'" +
+      " AND A.ACC_TYPE_CD = B.ACC_TYPE_CD" +
+      " UNION" +
+      " SELECT A.ACC_CD ACC_TYPE_CD, initcap(B.ACC_TYPE_DESC) ACC_TYPE_DESC, A.LOAN_ID ACC_NUM, 'LOAN' ACC_GROUP" +
+      " FROM TM_LOAN_ALL A, MM_ACC_TYPE B" +
+      " WHERE A.PARTY_CD = " + cust_id.split(' ').join('') +
+      " AND A.ACC_CD = B.ACC_TYPE_CD",
+    table_name = null,
+    where = null,
+    order = null,
+    flag = 1;
+  var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
+  res.send(resDt);
+});
+
 appApiRouter.post('/send_request', async (req, res) => {
   var data = req.body;
-  var datetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss");
-  var pax_id = db_id,
-    table_name = "TD_REQUEST",
-    fields = `SL_NO, REQ_DT, REQ_CUST_ID, ACC_TYPE_ID, ACC_TYPE_NAME, ACC_NO, REQ_FLAG ${data.flag == 'A' ? ', FRM_DT, TO_DT' : ''}`,
-    fieldIndex = `((SELECT Nvl(MAX(SL_NO),0)+1 FROM TD_REQUEST), :0, :1, :2, :3, :4, :5 ${data.flag == 'A' ? ', :6, :7' : ''})`,
-    values,
+  var now = new Date();
+  var datetime = dateFormat(now, "yyyy-mm-dd HH:MM:ss");
+  var pax_id = db_id;
+
+  // Generate Unique Service Request Number (SR_NO)
+  var ymd = dateFormat(now, "yyyymmdd");
+  var rnd = Math.floor(1000 + Math.random() * 9000);
+  var srNo = `SR${ymd}-${rnd}`;
+
+  // Calculate Expected Completion Date based on SLA
+  var expDate = new Date();
+  expDate.setDate(expDate.getDate() + getSlaDays(data.flag));
+  var expDateFormatted = dateFormat(expDate, "dd-mmm-yy");
+
+  var reqTypeName = data.req_type_name || REQ_TYPE_MAP[data.flag] || 'General Service Request';
+  var reqDt = dateFormat(datetime, "dd-mmm-yy");
+  var accTypeId = data.acc_type_id || '';
+  var accTypeName = data.acc_tyep_name || data.acc_type_name || '';
+  var accNo = data.acc_no || '';
+  var frmDt = data.frm_dt ? dateFormat(data.frm_dt, "dd-mmm-yy") : null;
+  var toDt = data.to_dt ? dateFormat(data.to_dt, "dd-mmm-yy") : null;
+
+  var branchCode = data.branch_code || '';
+  var branchName = data.branch_name || '';
+
+  // Look up customer branch if not passed
+  if (!branchCode && data.cust_id) {
+    try {
+      var brnRes = await F_Select(pax_id, "b.brn_cd, d.brn_name", "mm_customer b, m_branch d", `b.cust_cd = ${data.cust_id} AND b.brn_cd = d.brn_cd`, null, 0);
+      if (brnRes.suc > 0 && brnRes.msg) {
+        branchCode = brnRes.msg.BRN_CD || '';
+        branchName = brnRes.msg.BRN_NAME || '';
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  var reqDetailsStr = '';
+  if (data.req_details) {
+    reqDetailsStr = typeof data.req_details === 'object' ? JSON.stringify(data.req_details) : String(data.req_details);
+  }
+
+  // Attempt insert with all extended service request fields
+  var table_name = "TD_REQUEST",
+    fields = "SL_NO, REQ_DT, REQ_CUST_ID, ACC_TYPE_ID, ACC_TYPE_NAME, ACC_NO, REQ_FLAG, FRM_DT, TO_DT, UPDATE_FLAG, REMARKS, SR_NO, REQ_TYPE_NAME, BRANCH_CODE, BRANCH_NAME, EXP_COMPLETION_DT, REQ_DETAILS",
+    fieldIndex = "((SELECT Nvl(MAX(SL_NO),0)+1 FROM TD_REQUEST), :0, :1, :2, :3, :4, :5, :6, :7, :8, :9, :10, :11, :12, :13, :14, :15)",
+    values = [
+      reqDt,
+      data.cust_id,
+      accTypeId,
+      accTypeName,
+      accNo,
+      data.flag,
+      frmDt,
+      toDt,
+      'P',
+      data.remarks || 'Request submitted via mobile banking',
+      srNo,
+      reqTypeName,
+      branchCode,
+      branchName,
+      expDateFormatted,
+      reqDetailsStr
+    ],
     where = null,
     flag = 0;
-  if (data.flag != 'A') {
-    values = [
-      dateFormat(datetime, "dd-mmm-yy"),
-      data.cust_id,
-      data.acc_type_id,
-      data.acc_tyep_name,
-      data.acc_no,
-      data.flag,
-    ];
-  } else {
-    values = [
-      dateFormat(datetime, "dd-mmm-yy"),
-      data.cust_id,
-      data.acc_type_id,
-      data.acc_tyep_name,
-      data.acc_no,
-      data.flag,
-      dateFormat(data.frm_dt, "dd-mmm-yy"),
-      dateFormat(data.to_dt, "dd-mmm-yy"),
-    ];
-  }
+
   var resDt = await Api_Insert(
     pax_id,
     table_name,
@@ -739,8 +1027,70 @@ appApiRouter.post('/send_request', async (req, res) => {
     where,
     flag
   );
+
+  // Graceful fallback if database table has not yet run ALTER script
+  if (resDt.suc == 0 && resDt.msg && (resDt.msg.toString().includes('ORA-00904') || resDt.msg.toString().includes('invalid identifier'))) {
+    var legacyFields = `SL_NO, REQ_DT, REQ_CUST_ID, ACC_TYPE_ID, ACC_TYPE_NAME, ACC_NO, REQ_FLAG ${data.flag == 'A' ? ', FRM_DT, TO_DT' : ''}`;
+    var legacyIndex = `((SELECT Nvl(MAX(SL_NO),0)+1 FROM TD_REQUEST), :0, :1, :2, :3, :4, :5 ${data.flag == 'A' ? ', :6, :7' : ''})`;
+    var legacyValues = data.flag != 'A' ? [
+      reqDt,
+      data.cust_id,
+      accTypeId,
+      accTypeName,
+      accNo,
+      data.flag,
+    ] : [
+      reqDt,
+      data.cust_id,
+      accTypeId,
+      accTypeName,
+      accNo,
+      data.flag,
+      frmDt,
+      toDt,
+    ];
+    resDt = await Api_Insert(
+      pax_id,
+      table_name,
+      legacyFields,
+      legacyIndex,
+      legacyValues,
+      where,
+      flag
+    );
+  }
+
+  // Insert initial record in TD_REQUEST_HISTORY
+  if (resDt.suc > 0) {
+    try {
+      var slRes = await F_Select(pax_id, "SL_NO", "TD_REQUEST", `SR_NO = '${srNo}'`, null, 0);
+      var reqSlNo = (slRes.suc > 0 && slRes.msg && slRes.msg.SL_NO) ? slRes.msg.SL_NO : null;
+      if (!reqSlNo) {
+        var fallbackSl = await F_Select(pax_id, "MAX(SL_NO) SL_NO", "TD_REQUEST", `REQ_CUST_ID = '${String(data.cust_id).trim()}'`, null, 0);
+        reqSlNo = (fallbackSl.suc > 0 && fallbackSl.msg && fallbackSl.msg.SL_NO) ? fallbackSl.msg.SL_NO : null;
+      }
+      if (reqSlNo) {
+        var histFields = "HIST_ID, REQ_SL_NO, STATUS, STATUS_DESC, REMARKS, ACTION_BY, ACTION_AT";
+        var histIndex = "((SELECT Nvl(MAX(HIST_ID),0)+1 FROM TD_REQUEST_HISTORY), :0, :1, :2, :3, :4, SYSDATE)";
+        var histValues = [
+          reqSlNo,
+          'P',
+          'Service Request Submitted',
+          data.remarks || 'Request submitted from mobile banking app',
+          String(data.cust_id)
+        ];
+        await Api_Insert(pax_id, "TD_REQUEST_HISTORY", histFields, histIndex, histValues, null, 0);
+      }
+    } catch (e) {
+      console.error("TD_REQUEST_HISTORY insert notice:", e);
+    }
+
+    resDt.sr_no = srNo;
+    resDt.exp_completion_dt = expDateFormatted;
+  }
+
   res.send(resDt);
-})
+});
 
 appApiRouter.post('/get_request', async (req, res) => {
   var data = req.body;
@@ -750,9 +1100,45 @@ appApiRouter.post('/get_request', async (req, res) => {
     where = `ROWNUM<=1`,
     order = null,
     flag = 0;
-  var resDt = await F_Select(pax_id, fields, table_name, where, order, flag)
+  var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
   res.send(resDt);
-})
+});
+
+appApiRouter.post('/get_service_requests', async (req, res) => {
+  var data = req.body;
+  var pax_id = db_id;
+  var custId = (data.cust_id || '').toString().trim();
+  var fields = "SL_NO, REQ_DT, REQ_CUST_ID, ACC_TYPE_ID, ACC_TYPE_NAME, ACC_NO, REQ_FLAG, FRM_DT, TO_DT, NVL(UPDATE_FLAG,'P') UPDATE_FLAG, REMARKS, SR_NO, REQ_TYPE_NAME, BRANCH_CODE, BRANCH_NAME, EXP_COMPLETION_DT, BRANCH_REMARKS, ESCALATED_FLAG, ESCALATION_REASON, ESCALATED_TO, CLOSURE_CONFIRM_FLAG, CLOSED_AT, CLOSED_BY, CLOSURE_REMARKS, REQ_DETAILS";
+  var table_name = "TD_REQUEST";
+  var where = `REQ_CUST_ID = '${custId}'`;
+  var order = "ORDER BY SL_NO DESC";
+  var flag = 1;
+
+  var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
+  if (resDt.suc == 0 && resDt.msg && (resDt.msg.toString().includes('ORA-00904') || resDt.msg.toString().includes('invalid identifier'))) {
+    // Fallback if alter table not yet run
+    fields = "SL_NO, REQ_DT, REQ_CUST_ID, ACC_TYPE_ID, ACC_TYPE_NAME, ACC_NO, REQ_FLAG, FRM_DT, TO_DT, NVL(UPDATE_FLAG,'P') UPDATE_FLAG, REMARKS";
+    resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
+  }
+  res.send(resDt);
+});
+
+appApiRouter.post('/get_request_history', async (req, res) => {
+  var data = req.body;
+  var pax_id = db_id;
+  var reqSlNo = data.sl_no || data.req_sl_no;
+  if (!reqSlNo) {
+    return res.send({ suc: 0, msg: "Missing sl_no parameter" });
+  }
+  var fields = "HIST_ID, REQ_SL_NO, STATUS, STATUS_DESC, REMARKS, ACTION_BY, ACTION_AT";
+  var table_name = "TD_REQUEST_HISTORY";
+  var where = `REQ_SL_NO = ${parseInt(reqSlNo, 10)}`;
+  var order = "ORDER BY HIST_ID DESC";
+  var flag = 1;
+
+  var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
+  res.send(resDt);
+});
 
 appApiRouter.post('/td_emi_calculator', async (req, res) => {
   var data = req.body;
@@ -860,7 +1246,13 @@ appApiRouter.post("/biometric_challenge", async (req, res) => {
     return res.send({ suc: 0, msg: "User account not found in PURDCS." });
   }
 
-  if (userDt.msg["ACTIVE_STATUS"] && userDt.msg["ACTIVE_STATUS"] !== "A") {
+  if (userDt.msg["ACTIVE_STATUS"] === "L") {
+    return res.send({
+      suc: 0,
+      is_locked: true,
+      msg: "Your account is locked due to multiple failed login attempts. You cannot log in from this device. Please contact Admin to unlock your account."
+    });
+  } else if (userDt.msg["ACTIVE_STATUS"] && userDt.msg["ACTIVE_STATUS"] !== "A") {
     return res.send({ suc: 0, msg: "Account is inactive. Please contact bank." });
   }
 
@@ -935,6 +1327,16 @@ appApiRouter.post("/biometric_login", async (req, res) => {
     return res.send({ suc: 0, msg: "User account not found." });
   }
 
+  if (userDt.msg["ACTIVE_STATUS"] === "L") {
+    return res.send({
+      suc: 0,
+      is_locked: true,
+      msg: "Your account is locked due to multiple failed login attempts. You cannot log in from this device. Please contact Admin to unlock your account."
+    });
+  } else if (userDt.msg["ACTIVE_STATUS"] && userDt.msg["ACTIVE_STATUS"] !== "A") {
+    return res.send({ suc: 0, msg: "Account is inactive. Please contact bank." });
+  }
+
   var storedDeviceId = userDt.msg["DEVICE_ID"] ? userDt.msg["DEVICE_ID"].toString().trim() : "";
   var storedPublicKey = userDt.msg["PUBLIC_KEY"] ? userDt.msg["PUBLIC_KEY"].toString().trim() : "";
 
@@ -959,6 +1361,9 @@ appApiRouter.post("/biometric_login", async (req, res) => {
       msg: "Cryptographic signature verification failed. Unauthorized biometric session."
     });
   }
+
+  // Reset failed login attempts on successful biometric verification
+  resetFailedAttempts(phone_no);
 
   // 4. Update Last Login Timestamp
   var datetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss");
@@ -1069,7 +1474,12 @@ appApiRouter.post("/get_cust_share_info", async (req, res) => {
   var data = req.body;
   var cust_id = data.cust_id;
   var pax_id = db_id,
-    fields = "a.acc_num, a.opening_dt, a.prn_amt, a.tds_applicable, a.curr_bal, a.clr_bal",
+    fields = `a.curr_bal/10 num_of_share, 10 face_value, a.curr_bal tot_share_cap, a.opening_dt purchase_history, 
+    CASE 
+        WHEN a.lock_mode = 'L' THEN 'Lock' 
+        ELSE 'Unlock' 
+    END AS lien_status,
+    a.loan_id, a.acc_num, a.tds_applicable`,
     table_name = "tm_deposit a",
     where = `a.acc_type_cd=8 AND a.cust_cd = ${cust_id}`,
     order = null,
@@ -1080,11 +1490,12 @@ appApiRouter.post("/get_cust_share_info", async (req, res) => {
 
 appApiRouter.post("/get_rd_instl_dtls", async (req, res) => {
   var data = req.body;
-  var cust_id = data.cust_id;
+  var cust_id = data.cust_id,
+  acc_num = data.acc_num ? data.acc_num > 0 ? data.acc_num : 0 : 0;
   var pax_id = db_id,
     fields = "a.acc_num, a.instl_num, a.due_dt, b.instl_amt, b.acc_num, c.acc_type_desc",
     table_name = "td_rd_installment a, tm_deposit b, mm_acc_type c",
-    where = `a.acc_num = b.acc_num AND b.acc_type_cd = c.acc_type_cd AND b.cust_cd = ${cust_id} AND b.acc_type_cd = 6 AND a.due_dt > SYSDATE AND a.due_dt <= SYSDATE + 40 AND a.status = 'U'`,
+    where = `a.acc_num = b.acc_num AND b.acc_type_cd = c.acc_type_cd AND b.cust_cd = ${cust_id} AND b.acc_type_cd = 6 AND a.due_dt > SYSDATE AND a.due_dt <= SYSDATE + 40 AND a.status = 'U' ${acc_num > 0 ? `AND a.acc_num = '${acc_num}'` : ''}`,
     order = `ORDER BY a.due_dt ASC`,
     flag = 1;
   var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
@@ -1209,4 +1620,141 @@ appApiRouter.post('/get_branch_info', async (req, res) => {
   res.send(resDt);
 })
 
-module.exports = { appApiRouter, chkUser };
+appApiRouter.post('/get_member_details', async (req, res) => {
+  var data = req.body;
+  var cust_id = data.cust_id;
+  var pax_id = db_id,
+    fields = "b.CUST_CD, b.cust_dt, c.CATG_DESC, d.brn_name, 'A' active_status, b.permanent_address, b.phone, b.email, b.pan",
+    table_name = `mm_customer b
+JOIN md_category c ON b.CATG_CD = c.CATG_CD
+JOIN m_branch d ON b.brn_cd = d.brn_cd`,
+    where = `b.cust_cd = ${cust_id}`,
+    order = null,
+    flag = 1;
+  var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
+
+  if (resDt.suc > 0 && resDt.msg.length > 0) {
+    let nomFields = "COUNT(*) tot_row",
+      nomTableName = `td_nominee`,
+      numWhr = `acc_num in (SELECT acc_num FROM tm_deposit WHERE cust_cd = ${cust_id})`;
+    var nomResDt = await F_Select(pax_id, nomFields, nomTableName, numWhr, order, flag);
+    let isNominee = nomResDt.suc > 0 && nomResDt.msg.length > 0 ? (nomResDt.msg[0].tot_row > 0 ? 1 : 0) : 0
+    resDt.msg[0]['nominee_status'] = isNominee
+  }
+  res.send(resDt);
+})
+
+appApiRouter.post('/intra_bank_transfer', async (req, res) => {
+  try {
+    var data = req.body;
+    var pax_id = db_id;
+
+    // Fetch next transaction number
+    var noRes = await F_Select(
+      pax_id,
+      "NVL(MAX(TRANS_NO), 0) + 1 AS TRANS_NO",
+      "TD_INTRA_BANK_TRANSACTION",
+      null,
+      null,
+      0
+    );
+    var trans_no =
+      noRes.suc > 0 && noRes.msg && noRes.msg.TRANS_NO ? noRes.msg.TRANS_NO : 1;
+
+    var table_name = "TD_INTRA_BANK_TRANSACTION",
+      fields =
+        "TRANS_NO, TRANS_DT, CUST_CD, FROM_ACC_NO, FROM_ACC_TYPE_CD, TO_ACC_NO, TO_ACC_TYPE_CD, AMOUNT, REMARKS, CREATED_BY, CREATED_DT, APPROVE_FLAG",
+      fieldIndex =
+        "(:0, SYSTIMESTAMP, :1, :2, :3, :4, :5, :6, :7, :8, SYSTIMESTAMP, 'U')",
+      values = [
+        trans_no,
+        data.cust_cd,
+        data.from_acc_no,
+        Number(data.from_acc_type_cd),
+        data.to_acc_no,
+        Number(data.to_acc_type_cd),
+        Number(data.amount),
+        data.remarks ? data.remarks.substring(0, 100) : "Intra Bank Transfer",
+        data.created_by
+          ? data.created_by.substring(0, 100)
+          : data.cust_cd || "USER",
+      ],
+      where = null,
+      flag = 0;
+
+    var resDt = await Api_Insert(
+      pax_id,
+      table_name,
+      fields,
+      fieldIndex,
+      values,
+      where,
+      flag
+    );
+
+    if (resDt.suc > 0) {
+      res.send({
+        suc: 1,
+        msg: "Transfer request submitted successfully!",
+        trans_no: trans_no,
+      });
+    } else {
+      res.send(resDt);
+    }
+  } catch (err) {
+    console.error("intra_bank_transfer Error:", err);
+    res.send({ suc: 0, msg: 'Failed to transfer. Please try again later.' });
+  }
+});
+
+appApiRouter.post('/get_intra_bank_trans', async (req, res) => {
+  try {
+    var data = req.body;
+    var cust_cd = data.cust_cd || data.cust_id;
+    var pax_id = db_id,
+      fields =
+        'TRANS_NO, TO_CHAR(TRANS_DT, \'YYYY-MM-DD"T"HH24:MI:SS\') AS TRANS_DT, CUST_CD, FROM_ACC_NO, FROM_ACC_TYPE_CD, TO_ACC_NO, TO_ACC_TYPE_CD, AMOUNT, REMARKS, CREATED_BY, TO_CHAR(CREATED_DT, \'YYYY-MM-DD"T"HH24:MI:SS\') AS CREATED_DT, APPROVE_FLAG',
+      table_name = "TD_INTRA_BANK_TRANSACTION",
+      where = `CUST_CD = '${cust_cd}'`,
+      order = "ORDER BY TRANS_NO DESC",
+      flag = 1;
+    var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
+    res.send(resDt);
+  } catch (err) {
+    console.error("get_intra_bank_trans Error:", err);
+    res.send({ suc: 0, msg: err.message || err });
+  }
+});
+
+// API endpoint to unlock account & reset failed attempts
+appApiRouter.post("/unlock_user", async (req, res) => {
+  try {
+    var data = req.body;
+    var userId = data.phone_no ? data.phone_no.split(' ').join('') : (data.user_id ? data.user_id.split(' ').join('') : '');
+    userId = userId.length > 10 ? userId.slice(-10) : userId;
+    var adminName = data.admin_name || 'ADMIN';
+    if (!userId) {
+      return res.send({ suc: 0, msg: "Phone number is required." });
+    }
+    var resDt = await unlockUserAccountInDb(userId, adminName);
+    if (resDt.suc > 0) {
+      notificationCtrl.sendAccountUnlockedNotification({
+        phone_no: userId,
+        admin_user: adminName,
+        io: req.io
+      }).catch(err => console.error('[UnlockNotify] Error:', err.message));
+    }
+    res.send(resDt);
+  } catch (err) {
+    res.send({ suc: 0, msg: err.message || err });
+  }
+});
+
+module.exports = {
+  appApiRouter,
+  chkUser,
+  resetFailedAttempts,
+  lockUserAccountInDb,
+  unlockUserAccountInDb,
+  MAX_LOGIN_ATTEMPTS
+};

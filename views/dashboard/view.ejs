@@ -1,9 +1,314 @@
 <%- include('../template/header'); %>
-<!-- Content Wrapper. Contains page content -->
-<div class="content-wrapper content_wrapperCustom">
-  <!-- Content Header (Page header) -->
-  <div class="card_headerCustom">
+<style>
+  .dash .kpi .small-box h3 { font-size: 2rem; }
+  .dash .small-box .icon { top: 8px; }
+  .dash .quick a.btn { text-align: left; margin-bottom: .5rem; }
+  .dash .chart-box { position: relative; height: 260px; }
+  .dash .card { box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .dash .stat-sub { font-size: .8rem; opacity: .85; }
+  .dash .empty { color: #999; text-align: center; padding: 1rem; }
+  .dash .stars { color: #f5a623; white-space: nowrap; }
+  .dash .msg-cell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+
+<div class="content-wrapper content_wrapperCustom dash">
+  <div class="card_headerCustom d-flex justify-content-between align-items-center">
     <h1 class="landingTitle">Dashboard</h1>
+    <div class="pr-3">
+      <small class="text-muted mr-2" id="lastUpdated"></small>
+      <button class="btn btn-sm btn-outline-secondary" id="refreshBtn"><i class="fas fa-sync-alt"></i> Refresh</button>
+    </div>
   </div>
+
+  <section class="content pt-3">
+    <div class="container-fluid">
+
+      <!-- KPI TILES -->
+      <div class="row kpi">
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-info">
+            <div class="inner"><h3 id="kpiUsers">–</h3><p>App Users</p><div class="stat-sub" id="kpiUsersSub">&nbsp;</div></div>
+            <div class="icon"><i class="fas fa-users"></i></div>
+            <a href="/admin/user_list" class="small-box-footer">View users <i class="fas fa-arrow-circle-right"></i></a>
+          </div>
+        </div>
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-success">
+            <div class="inner"><h3 id="kpiActive">–</h3><p>Active Today</p><div class="stat-sub" id="kpiActiveSub">&nbsp;</div></div>
+            <div class="icon"><i class="fas fa-user-check"></i></div>
+            <a href="/admin/user_list" class="small-box-footer">User activity <i class="fas fa-arrow-circle-right"></i></a>
+          </div>
+        </div>
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-warning">
+            <div class="inner"><h3 id="kpiPending">–</h3><p>Pending Requests</p><div class="stat-sub" id="kpiPendingSub">&nbsp;</div></div>
+            <div class="icon"><i class="fas fa-clipboard-list"></i></div>
+            <a href="/admin/request" class="small-box-footer">Manage requests <i class="fas fa-arrow-circle-right"></i></a>
+          </div>
+        </div>
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-danger">
+            <div class="inner"><h3 id="kpiRating">–</h3><p>Avg. Feedback Rating</p><div class="stat-sub" id="kpiRatingSub">&nbsp;</div></div>
+            <div class="icon"><i class="fas fa-star"></i></div>
+            <a href="/admin/feedback" class="small-box-footer">Read feedback <i class="fas fa-arrow-circle-right"></i></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <!-- QUICK ACTIONS -->
+        <div class="col-lg-3">
+          <div class="card quick">
+            <div class="card-header"><h3 class="card-title"><i class="fas fa-bolt text-warning mr-1"></i> Quick Actions</h3></div>
+            <div class="card-body">
+              <a href="/admin/notification_edit?id=0" class="btn btn-block btn-outline-primary"><i class="fas fa-paper-plane mr-2"></i> Send Notification</a>
+              <a href="/admin/request" class="btn btn-block btn-outline-warning"><i class="fas fa-clipboard-list mr-2"></i> Review Requests</a>
+              <a href="/admin/reset_mpin" class="btn btn-block btn-outline-danger"><i class="fas fa-key mr-2"></i> Reset MPIN</a>
+              <a href="/admin/shift_device" class="btn btn-block btn-outline-info"><i class="fas fa-sync-alt mr-2"></i> Shift Device</a>
+              <a href="/admin/calendar_edit?id=0" class="btn btn-block btn-outline-success"><i class="fas fa-calendar-plus mr-2"></i> Add Calendar Event</a>
+              <a href="/admin/feedback" class="btn btn-block btn-outline-secondary"><i class="fas fa-comments mr-2"></i> View Feedback</a>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">Overview</h3></div>
+            <ul class="list-group list-group-flush" id="overviewList">
+              <li class="list-group-item d-flex justify-content-between">Total customers <b id="ovCust">–</b></li>
+              <li class="list-group-item d-flex justify-content-between">Customers on app <b id="ovApp">–</b></li>
+              <li class="list-group-item d-flex justify-content-between">Logged in (7 days) <b id="ovWeek">–</b></li>
+              <li class="list-group-item d-flex justify-content-between">Logged in (30 days) <b id="ovMonth">–</b></li>
+              <li class="list-group-item d-flex justify-content-between">Notifications sent <b id="ovNotif">–</b></li>
+              <li class="list-group-item d-flex justify-content-between">Feedback received <b id="ovFb">–</b></li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- CHARTS -->
+        <div class="col-lg-9">
+          <div class="row">
+            <div class="col-md-12">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Last 14 Days – Requests &amp; Active Users</h3></div>
+                <div class="card-body"><div class="chart-box"><canvas id="trendChart"></canvas></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="col-md-4">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Requests by Type</h3></div>
+                <div class="card-body"><div class="chart-box"><canvas id="typeChart"></canvas></div></div>
+              </div>
+            </div>
+            <div class="col-md-4">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Request Status</h3></div>
+                <div class="card-body"><div class="chart-box"><canvas id="statusChart"></canvas></div></div>
+              </div>
+            </div>
+            <div class="col-md-4">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Devices</h3></div>
+                <div class="card-body"><div class="chart-box"><canvas id="deviceChart"></canvas></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="col-md-5">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Feedback Ratings</h3></div>
+                <div class="card-body"><div class="chart-box"><canvas id="ratingChart"></canvas></div></div>
+              </div>
+            </div>
+            <div class="col-md-7">
+              <div class="card">
+                <div class="card-header"><h3 class="card-title">Latest Notifications</h3>
+                  <div class="card-tools"><a href="/admin/notification" class="btn btn-tool">View all</a></div></div>
+                <div class="card-body p-0"><table class="table table-sm mb-0"><tbody id="notifBody"></tbody></table></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RECENT ACTIVITY -->
+      <div class="row">
+        <div class="col-lg-7">
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">Recent Requests</h3>
+              <div class="card-tools"><a href="/admin/request" class="btn btn-tool">View all</a></div></div>
+            <div class="card-body table-responsive p-0">
+              <table class="table table-hover table-sm mb-0">
+                <thead><tr><th>Date</th><th>Customer</th><th>Phone</th><th>Type</th><th>Account</th><th>Status</th></tr></thead>
+                <tbody id="reqBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">Recent Feedback</h3>
+              <div class="card-tools"><a href="/admin/feedback" class="btn btn-tool">View all</a></div></div>
+            <div class="card-body p-0">
+              <table class="table table-sm mb-0"><tbody id="fbBody"></tbody></table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
 </div>
+
 <%- include('../template/footer'); %>
+
+<script src="/plugins/chart.js/Chart.min.js"></script>
+<script>
+(function () {
+  var charts = {};
+  var PALETTE = ['#17a2b8', '#ffc107', '#28a745', '#dc3545', '#6f42c1', '#fd7e14'];
+  var REQ_TYPES = { P: 'Passbook', Q: 'Cheque', A: 'Statement' };
+  var STATUS = { P: ['Pending', 'warning'], A: ['Accepted', 'info'], R: ['Resolved', 'success'] };
+
+  function esc(s) { return $('<div>').text(s == null ? '' : s).html(); }
+  function setText(id, v) { $('#' + id).text(v == null ? '–' : v); }
+  function fmtDate(d) {
+    if (!d) return '';
+    var dt = new Date(d);
+    return isNaN(dt) ? esc(d) : dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+  function stars(n) {
+    n = Math.round(Number(n) || 0);
+    return '<span class="stars">' + '★'.repeat(n) + '☆'.repeat(Math.max(0, 5 - n)) + '</span>';
+  }
+  function emptyRow(cols, text) { return '<tr><td colspan="' + cols + '" class="empty">' + text + '</td></tr>'; }
+
+  function lastDays(n) {
+    var out = [], d = new Date();
+    for (var i = n - 1; i >= 0; i--) {
+      var x = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i);
+      var key = x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2);
+      out.push({ key: key, label: x.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) });
+    }
+    return out;
+  }
+  function series(days, rows) {
+    var m = {};
+    (rows || []).forEach(function (r) { m[r.DT] = r.CNT; });
+    return days.map(function (d) { return m[d.key] || 0; });
+  }
+
+  function draw(id, config) {
+    if (charts[id]) charts[id].destroy();
+    charts[id] = new Chart(document.getElementById(id), config);
+  }
+  function noData(id, has) {
+    // Show a message instead of an empty chart.
+    var box = $('#' + id).parent();
+    box.find('.no-data').remove();
+    if (!has) box.append('<div class="no-data empty" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center">No data</div>');
+  }
+  var common = { responsive: true, maintainAspectRatio: false, legend: { position: 'bottom' } };
+
+  function render(d) {
+    // KPI tiles
+    var u = d.users || {}, c = d.customers || {}, f = d.feedback || {};
+    setText('kpiUsers', u.TOTAL);
+    $('#kpiUsersSub').text(c.TOTAL ? 'of ' + c.TOTAL + ' customers (' + Math.round(100 * (c.APP_USERS || 0) / c.TOTAL) + '% on app)' : ' ');
+    setText('kpiActive', u.TODAY);
+    $('#kpiActiveSub').text(u.WEEK != null ? u.WEEK + ' in last 7 days' : ' ');
+
+    var pending = null, total = 0;
+    if (d.reqByStatus) {
+      total = d.reqByStatus.reduce(function (a, r) { return a + r.CNT; }, 0);
+      pending = 0;
+      d.reqByStatus.forEach(function (r) { if (r.STATUS === 'P') pending = r.CNT; });
+    }
+    setText('kpiPending', pending);
+    $('#kpiPendingSub').text(d.reqByStatus ? 'of ' + total + ' total requests' : ' ');
+    setText('kpiRating', f.TOTAL ? Number(f.AVG_RATING).toFixed(1) + ' / 5' : '–');
+    $('#kpiRatingSub').text(f.TOTAL ? 'from ' + f.TOTAL + ' responses' : ' ');
+
+    // Overview list
+    setText('ovCust', c.TOTAL); setText('ovApp', c.APP_USERS);
+    setText('ovWeek', u.WEEK); setText('ovMonth', u.MONTH);
+    setText('ovNotif', (d.notif || {}).TOTAL); setText('ovFb', f.TOTAL);
+
+    // Trend (line)
+    var days = lastDays(14);
+    draw('trendChart', {
+      type: 'line',
+      data: {
+        labels: days.map(function (x) { return x.label; }),
+        datasets: [
+          { label: 'Requests', data: series(days, d.reqTrend), borderColor: '#ffc107', backgroundColor: 'rgba(255,193,7,.15)', lineTension: .25 },
+          { label: 'Active users', data: series(days, d.loginTrend), borderColor: '#17a2b8', backgroundColor: 'rgba(23,162,184,.15)', lineTension: .25 }
+        ]
+      },
+      options: $.extend({}, common, { scales: { yAxes: [{ ticks: { beginAtZero: true, precision: 0 } }] } })
+    });
+
+    // Doughnuts
+    function doughnut(id, rows, labelFn, colors) {
+      rows = rows || [];
+      noData(id, rows.length > 0);
+      draw(id, {
+        type: 'doughnut',
+        data: {
+          labels: rows.map(labelFn),
+          datasets: [{ data: rows.map(function (r) { return r.CNT; }), backgroundColor: colors || PALETTE }]
+        },
+        options: common
+      });
+    }
+    doughnut('typeChart', d.reqByType, function (r) { return REQ_TYPES[r.REQ_FLAG] || r.REQ_FLAG; });
+    doughnut('statusChart', d.reqByStatus, function (r) { return (STATUS[r.STATUS] || [r.STATUS])[0]; }, ['#ffc107', '#17a2b8', '#28a745']);
+    doughnut('deviceChart', d.devices, function (r) { return r.DEVICE_TYPE; });
+
+    // Ratings (bar 1..5)
+    var rm = {};
+    (d.ratings || []).forEach(function (r) { rm[r.RATING] = r.CNT; });
+    noData('ratingChart', (d.ratings || []).length > 0);
+    draw('ratingChart', {
+      type: 'bar',
+      data: {
+        labels: ['1★', '2★', '3★', '4★', '5★'],
+        datasets: [{ label: 'Responses', data: [1, 2, 3, 4, 5].map(function (n) { return rm[n] || 0; }),
+          backgroundColor: ['#dc3545', '#fd7e14', '#ffc107', '#5cb85c', '#28a745'] }]
+      },
+      options: $.extend({}, common, { legend: { display: false }, scales: { yAxes: [{ ticks: { beginAtZero: true, precision: 0 } }] } })
+    });
+
+    // Recent requests
+    var rows = d.recentReq;
+    $('#reqBody').html(rows ? rows.map(function (r) {
+      var st = STATUS[r.UPDATE_FLAG] || [r.UPDATE_FLAG, 'secondary'];
+      return '<tr><td>' + fmtDate(r.REQ_DT) + '</td><td>' + esc(r.FIRST_NAME) + '</td><td>' + esc(r.PHONE) +
+        '</td><td>' + esc(REQ_TYPES[r.REQ_FLAG] || r.REQ_FLAG) + '</td><td>' + esc(r.ACC_NO) +
+        '</td><td><a href="/admin/request_edit?id=' + encodeURIComponent(r.SL_NO) + '"><span class="badge badge-' + st[1] + '">' + esc(st[0]) + '</span></a></td></tr>';
+    }).join('') : emptyRow(6, 'No requests yet'));
+
+    // Recent feedback
+    $('#fbBody').html(d.recentFeedback ? d.recentFeedback.map(function (r) {
+      return '<tr><td>' + stars(r.RATING) + '<div class="text-muted small">' + fmtDate(r.CREATED_AT) + '</div></td>' +
+        '<td>' + esc(r.REMARKS || '—') + '</td></tr>';
+    }).join('') : emptyRow(2, 'No feedback yet'));
+
+    // Latest notifications
+    $('#notifBody').html(d.recentNotif ? d.recentNotif.map(function (r) {
+      return '<tr><td class="msg-cell" title="' + esc(r.MESSAGE) + '">' + esc(r.MESSAGE) + '</td><td class="text-muted small text-nowrap">' + fmtDate(r.SEND_DT) + '</td></tr>';
+    }).join('') : emptyRow(2, 'No notifications yet'));
+
+    $('#lastUpdated').text('Updated ' + new Date().toLocaleTimeString());
+  }
+
+  function load() {
+    var btn = $('#refreshBtn').prop('disabled', true);
+    $.getJSON('/admin/dashboard_data').done(render)
+      .fail(function () { $('#lastUpdated').text('Failed to load data'); })
+      .always(function () { btn.prop('disabled', false); });
+  }
+  $('#refreshBtn').on('click', load);
+  $(load);
+  setInterval(load, 120000);
+})();
+</script>

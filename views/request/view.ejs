@@ -6,147 +6,236 @@
     <div class="container-fluid">
       <div class="row mb-2">
         <div class="col-sm-6">
-          <h1><%= heading %></h1>
+          <h1 class="m-0 text-dark"><i class="fas fa-tasks text-primary mr-2"></i><%= heading %></h1>
+        </div>
+        <div class="col-sm-6">
+          <ol class="breadcrumb float-sm-right">
+            <li class="breadcrumb-item"><a href="/admin/dashboard">Home</a></li>
+            <li class="breadcrumb-item active"><%= heading %></li>
+          </ol>
         </div>
       </div>
     </div>
-    <!-- /.container-fluid -->
   </section>
 
   <!-- Main content -->
   <section class="content">
     <div class="container-fluid">
       <% if(message){ %>
-      <div class="alert alert-<%= message.type; %> alert-dismissible fade show" role="alert">
-        <strong><%= message.message; %></strong>
+      <div class="alert alert-<%= message.type; %> alert-dismissible fade show shadow-sm" role="alert">
+        <strong><i class="fas fa-info-circle mr-1"></i> <%= message.message; %></strong>
         <button type="button" class="close" data-dismiss="alert" aria-label="Close">
           <span aria-hidden="true">&times;</span>
         </button>
       </div>
       <% } %>
-      <!-- SELECT2 EXAMPLE -->
-      <div class="card card-default">
-        <div class="card-header">
-          <h3 class="card-title"><%= sub_heading %></h3>
-          <!-- <div class="card-tools">
-            <a href="/admin/request_edit?id=0" class="btn btn-primary">Add New</a>
-          </div> -->
+
+      <!-- Summary KPI Counters -->
+      <%
+        var totalReq = 0, pendingReq = 0, inProgReq = 0, approvedReq = 0, escalatedReq = 0, closedReq = 0;
+        if(req_dt.suc > 0 && Array.isArray(req_dt.msg)){
+          totalReq = req_dt.msg.length;
+          req_dt.msg.forEach(function(item){
+            var st = item.UPDATE_FLAG || 'P';
+            if(item.ESCALATED_FLAG == 'Y' || st == 'E') escalatedReq++;
+            if(st == 'P') pendingReq++;
+            else if(st == 'W') inProgReq++;
+            else if(st == 'A') approvedReq++;
+            else if(st == 'C') closedReq++;
+          });
+        }
+      %>
+      <div class="row">
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-info elevation-2">
+            <div class="inner">
+              <h3><%= totalReq %></h3>
+              <p>Total Service Requests</p>
+            </div>
+            <div class="icon"><i class="fas fa-clipboard-list"></i></div>
+            <a href="javascript:filterStatus('all')" class="small-box-footer">All Requests <i class="fas fa-arrow-circle-right"></i></a>
+          </div>
+        </div>
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-warning elevation-2">
+            <div class="inner">
+              <h3><%= pendingReq %></h3>
+              <p>Pending Review</p>
+            </div>
+            <div class="icon"><i class="fas fa-clock"></i></div>
+            <a href="javascript:filterStatus('P')" class="small-box-footer">Filter Pending <i class="fas fa-arrow-circle-right"></i></a>
+          </div>
+        </div>
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-primary elevation-2">
+            <div class="inner">
+              <h3><%= inProgReq %></h3>
+              <p>In-Progress / Under Review</p>
+            </div>
+            <div class="icon"><i class="fas fa-spinner"></i></div>
+            <a href="javascript:filterStatus('W')" class="small-box-footer">Filter Active <i class="fas fa-arrow-circle-right"></i></a>
+          </div>
+        </div>
+        <div class="col-lg-3 col-6">
+          <div class="small-box bg-danger elevation-2">
+            <div class="inner">
+              <h3><%= escalatedReq %></h3>
+              <p>Escalated Requests</p>
+            </div>
+            <div class="icon"><i class="fas fa-exclamation-triangle"></i></div>
+            <a href="javascript:filterStatus('E')" class="small-box-footer">Needs Attention <i class="fas fa-arrow-circle-right"></i></a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Table Card -->
+      <div class="card card-outline card-primary shadow">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <h3 class="card-title font-weight-bold">
+            <i class="fas fa-list-alt mr-1"></i> Customer Service Requests Log
+          </h3>
+          <div class="card-tools ml-auto">
+            <span class="badge badge-light p-2 border">Live CBS Sync Active</span>
+          </div>
         </div>
         <!-- /.card-header -->
         <div class="card-body">
-          <form action="/request_edit" method="post">
-            <div class="row" id="divToPrint">
-              <div class="col-md-12">
-                <table id="example2" class="table table-bordered table-hover">
-                  <thead>
-                    <tr>
-                      <!-- <th></th> -->
-                      <th>#</th>
-                      <th>Date</th>
-                      <th>Customer ID</th>
-                      <th>Email</th>
-                      <th>A/C Name</th>
-                      <th>A/C Number</th>
-                      <th>Type</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <% if(req_dt.suc > 0){ var i = 1; req_dt.msg.forEach((dt) =>
-                    { %>
-                    <tr>
-                      <td><%= i %></td>
-                      <td><%= dateFormat(dt.REQ_DT, "dd/mm/yyyy") %></td>
-                      <td><%= dt.REQ_CUST_ID %></td>
-                      <td><%= dt.EMAIL %></td>
-                      <td><%= dt.ACC_TYPE_NAME %></td>
-                      <td><%= dt.ACC_NO %></td>
-                      <td><%= dt.REQ_FLAG == 'P' ? 'Passbook' : (dt.REQ_FLAG == 'Q' ? 'Cheque' : 'Statement') %></td>
-                      <td>
-                        <a href="request_edit?id=<%= dt.SL_NO %>" class="btn btn-primary">
-                          Edit
-                        </a>
-                      </td>
-                    </tr>
-                    <% i++; }) }else{ %>
-                    <tr>
-                      <td colspan="4" class="text-center">No data found</td>
-                    </tr>
-                    <% } %>
-                  </tbody>
-                </table>
-              </div>
-            </div>
+          <div class="table-responsive">
+            <table id="requestTable" class="table table-bordered table-hover table-striped">
+              <thead class="thead-dark text-center">
+                <tr>
+                  <th style="width: 5%">#</th>
+                  <th style="width: 14%">SR Number</th>
+                  <th style="width: 11%">Submission Date</th>
+                  <th style="width: 14%">Customer</th>
+                  <th style="width: 16%">Request Type</th>
+                  <th style="width: 12%">Account / Branch</th>
+                  <th style="width: 11%">Expected SLA</th>
+                  <th style="width: 10%">Status</th>
+                  <th style="width: 7%">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% if(req_dt.suc > 0 && Array.isArray(req_dt.msg)){ 
+                  var i = 1; 
+                  req_dt.msg.forEach(function(dt) { 
+                    var status = dt.UPDATE_FLAG || 'P';
+                    var statusBadge = 'badge-warning';
+                    var statusText = 'Pending';
+                    if (status == 'A') { statusBadge = 'badge-success'; statusText = 'Approved'; }
+                    else if (status == 'W') { statusBadge = 'badge-info'; statusText = 'In Progress'; }
+                    else if (status == 'R') { statusBadge = 'badge-danger'; statusText = 'Rejected'; }
+                    else if (status == 'E') { statusBadge = 'badge-danger'; statusText = 'Escalated'; }
+                    else if (status == 'C') { statusBadge = 'badge-secondary'; statusText = 'Closed'; }
 
-            <!-- <center>
-              <button
-                type="button"
-                class="btn btn-outline-success mt-4"
-                onclick="printDiv()"
-              >
-                Print
-              </button>
-            </center> -->
-          </form>
+                    var reqTitle = dt.REQ_TYPE_NAME;
+                    if (!reqTitle) {
+                      if (dt.REQ_FLAG == 'P') reqTitle = 'Passbook Request';
+                      else if (dt.REQ_FLAG == 'Q') reqTitle = 'Cheque Book Request';
+                      else if (dt.REQ_FLAG == 'A') reqTitle = 'Account Statement';
+                      else reqTitle = dt.REQ_FLAG || 'Service Request';
+                    }
+
+                    var srNo = dt.SR_NO || ('SR-' + dt.SL_NO);
+                %>
+                <tr>
+                  <td class="text-center font-weight-bold"><%= i %></td>
+                  <td>
+                    <span class="badge badge-dark p-2 text-monospace" style="font-size: 0.88rem;"><%= srNo %></span>
+                    <% if(dt.ESCALATED_FLAG == 'Y'){ %>
+                      <span class="badge badge-danger ml-1" title="Escalated to Branch/HO"><i class="fas fa-fire"></i> ESCALATED</span>
+                    <% } %>
+                    <% if(dt.CLOSURE_CONFIRM_FLAG == 'Y'){ %>
+                      <span class="badge badge-success ml-1" title="Closure Confirmed"><i class="fas fa-check-double"></i> CLOSED</span>
+                    <% } %>
+                  </td>
+                  <td>
+                    <i class="far fa-calendar-alt text-muted mr-1"></i>
+                    <strong><%= dateFormat(dt.REQ_DT, "dd/mm/yyyy") %></strong>
+                  </td>
+                  <td>
+                    <div class="font-weight-bold text-dark"><%= dt.FIRST_NAME || ('Cust #' + dt.REQ_CUST_ID) %></div>
+                    <small class="text-muted"><i class="fas fa-id-badge mr-1"></i><%= dt.REQ_CUST_ID %></small>
+                    <% if(dt.PHONE){ %>
+                      <br><small class="text-muted"><i class="fas fa-phone mr-1"></i><%= dt.PHONE %></small>
+                    <% } %>
+                  </td>
+                  <td>
+                    <span class="badge badge-pill badge-light border border-secondary px-2 py-1 font-weight-bold">
+                      <%= reqTitle %>
+                    </span>
+                    <% if(dt.ACC_TYPE_NAME){ %>
+                      <div class="small text-muted mt-1"><%= dt.ACC_TYPE_NAME %></div>
+                    <% } %>
+                  </td>
+                  <td>
+                    <% if(dt.ACC_NO){ %>
+                      <div><strong class="text-monospace text-primary"><%= dt.ACC_NO %></strong></div>
+                    <% } else { %>
+                      <span class="text-muted italic">N/A</span>
+                    <% } %>
+                    <small class="text-secondary d-block"><i class="fas fa-map-marker-alt mr-1"></i><%= dt.BRANCH_NAME || 'Default Branch' %></small>
+                  </td>
+                  <td>
+                    <% if(dt.EXP_COMPLETION_DT){ %>
+                      <span class="text-dark font-weight-bold"><i class="fas fa-hourglass-half text-warning mr-1"></i><%= dateFormat(dt.EXP_COMPLETION_DT, "dd/mm/yyyy") %></span>
+                    <% } else { %>
+                      <span class="text-muted font-italic">Standard SLA</span>
+                    <% } %>
+                  </td>
+                  <td class="text-center">
+                    <span class="badge <%= statusBadge %> p-2" style="font-size: 0.85rem;"><%= statusText %></span>
+                  </td>
+                  <td class="text-center">
+                    <a href="/admin/request_edit?id=<%= dt.SL_NO %>" class="btn btn-sm btn-primary shadow-sm" title="Process & View Details">
+                      <i class="fas fa-edit mr-1"></i> Process
+                    </a>
+                  </td>
+                </tr>
+                <% i++; }) } else { %>
+                <tr>
+                  <td colspan="9" class="text-center py-4 text-muted">
+                    <i class="fas fa-inbox fa-3x mb-2 d-block text-secondary"></i>
+                    No Service Requests found in database.
+                  </td>
+                </tr>
+                <% } %>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
-      <!-- /.card -->
     </div>
-    <!-- /.container-fluid -->
   </section>
-  <!-- /.content -->
 </div>
-<!-- /.content-wrapper -->
 <%- include('../template/footer'); %>
 
 <script>
   $(function() {
-    // $("#example1").DataTable({
-    // "responsive": true, "lengthChange": false, "autoWidth": false,
-    // "buttons": ["copy", "csv", "excel", "pdf", "print", "colvis"]
-    // }).buttons().container().appendTo('#example1_wrapper .col-md-6:eq(0)');
-    $("#example2").DataTable({
+    var table = $("#requestTable").DataTable({
       paging: true,
-      lengthChange: false,
-      searching: false,
+      lengthChange: true,
+      searching: true,
       ordering: true,
       info: true,
       autoWidth: false,
       responsive: true,
+      order: [[0, "asc"]],
+      dom: "<'row'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6'f>>" +
+           "<'row'<'col-sm-12'tr>>" +
+           "<'row'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>"
     });
+
+    window.filterStatus = function(status) {
+      if (status === 'all') {
+        table.search('').columns().search('').draw();
+      } else if (status === 'P') {
+        table.column(7).search('Pending').draw();
+      } else if (status === 'W') {
+        table.column(7).search('In Progress').draw();
+      } else if (status === 'E') {
+        table.search('ESCALATED').draw();
+      }
+    };
   });
-</script>
-<script>
-  function printDiv() {
-    var divToPrint = document.getElementById("divToPrint");
-
-    var WindowObject = window.open("", "Print-Window");
-    WindowObject.document.open();
-    WindowObject.document.writeln("<!DOCTYPE html>");
-    WindowObject.document.writeln(
-      '<html><head><title></title><style type="text/css">'
-    );
-
-    WindowObject.document.writeln(
-      "@media print { .center { text-align: center;}" +
-      "                                         .inline { display: inline; }" +
-      "                                         .underline { text-decoration: underline; }" +
-      "                                         .left { margin-left: 315px;} " +
-      "                                         .right { margin-right: 375px; display: inline; }" +
-      "                                          table { border-collapse: collapse; font-size: 10px;}" +
-      "                                          th, td { border: 1px solid black; border-collapse: collapse; padding: 6px;}" +
-      "                                           th, td { }" +
-      "                                         .border { border: 1px solid black; } " +
-      "                                         .bottom { bottom: 5px; width: 100%; position: fixed " +
-      "                                       " +
-      "                                   } } </style>"
-    );
-    WindowObject.document.writeln('</head><body onload="window.print()">');
-    WindowObject.document.writeln(divToPrint.innerHTML);
-    WindowObject.document.writeln("</body></html>");
-    WindowObject.document.close();
-    setTimeout(function() {
-      WindowObject.close();
-    }, 10);
-  }
 </script>

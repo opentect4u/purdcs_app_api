@@ -198,7 +198,7 @@ const SendNotification = async () => {
     try {
         con = await getConnection(pax_id);
 
-        let sql = `SELECT SL_NO, NARRATION, SEND_USER_ID, VIEW_FLAG, CREATED_DT FROM td_notification order by sl_no desc`;
+        let sql = `SELECT SL_NO, NARRATION, SEND_USER_ID, VIEW_FLAG, TO_CHAR(CREATED_DT, 'YYYY-MM-DD HH24:MI:SS') CREATED_DT, NVL(TITLE, 'PURDCS Alert') TITLE, NVL(TYPE_CODE, 'GENERAL') TYPE_CODE, NVL(CATEGORY, 'GENERAL') CATEGORY, NVL(PRIORITY, 'NORMAL') PRIORITY, TARGET_ACCOUNT_NO, ACTION_ROUTE, METADATA_JSON FROM td_notification order by sl_no desc`;
         // console.log(sql);
 
         const result = await con.execute(sql, [], {

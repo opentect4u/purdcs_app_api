@@ -55,6 +55,7 @@ app.use((req, res, next) => {
 // ROUTERS INITIALIZATION
 const { salRouter } = require("./router/salaryRouter");
 const { appApiRouter } = require("./router/appApiRouter");
+const { notificationApiRouter } = require("./router/notificationApiRouter");
 const { SendNotification } = require('./controller/masterController');
 const { Notification_cnt } = require('./controller/masterController');
 const { UpdateNotification } = require('./controller/masterController');
@@ -67,6 +68,7 @@ const { adminRouter } = require("./router/adminRouter");
 app.use("/sal", salRouter);
 // app.use("/api", apiRouter);
 app.use("/api", appApiRouter);
+app.use("/api/notification", notificationApiRouter);
 app.use("/admin", adminRouter);
 // app.use('/bccs', bccsApkApiRouter);
 // app.use('/bccs_admin', bccsAdminRouter);
@@ -110,6 +112,9 @@ io.on('connection', async function (socket) {
       socket.emit('notification', res_dt_send);
 		// var res_dt = data;
       socket.emit('redu_noti_cnt', res_dt);
+    })
+    socket.on('notification_bell_update', (data) => {
+      io.emit('notification_bell_update', data);
     })
     // socket.on('notification', (data) => {
     //   var sql = `SELECT sl_no, ardb_id, narration, send_user_id user_id, created_by, created_dt FROM td_notification WHERE ardb_id = "${data.ardb_id}" AND send_user_id = "${data.user_id}" ORDER BY DATE(created_dt) DESC LIMIT ${data.max}`

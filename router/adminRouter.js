@@ -1,5 +1,6 @@
 const { F_Select, Api_Insert, SendNotification, F_Delete } = require("../controller/masterController");
-const { chkUser } = require("./appApiRouter");
+const notificationCtrl = require("../controller/notificationController");
+const { chkUser, resetFailedAttempts, unlockUserAccountInDb } = require("./appApiRouter");
 
 const express = require("express"),
   adminRouter = express.Router(),
@@ -26,6 +27,33 @@ adminRouter.get('/', (req, res) => {
 
 adminRouter.get("/dashboard", (req, res) => {
   res.render("dashboard/view", { active: 'dashboard' });
+});
+
+// DASHBOARD DATA (JSON). Each widget query is independent: a failure yields null for that widget only.
+adminRouter.get("/dashboard_data", async (req, res) => {
+  const q = async (fields, table_name, where, order, flag) => {
+    const r = await F_Select(db_id, fields, table_name, where, order, flag);
+    return r.suc > 0 ? r.msg : null;
+  };
+  const [users, customers, reqByType, reqByStatus, reqTrend, loginTrend, devices, feedback,
+    ratings, notif, recentReq, recentFeedback, recentNotif] = await Promise.all([
+    // md_user.last_login is VARCHAR2 'yyyy-mm-dd HH24:MI:SS', so compare the ISO date prefix as text.
+    q("COUNT(*) total, NVL(SUM(CASE WHEN SUBSTR(last_login,1,10) = TO_CHAR(SYSDATE,'YYYY-MM-DD') THEN 1 ELSE 0 END),0) today, NVL(SUM(CASE WHEN SUBSTR(last_login,1,10) >= TO_CHAR(SYSDATE-6,'YYYY-MM-DD') THEN 1 ELSE 0 END),0) week, NVL(SUM(CASE WHEN SUBSTR(last_login,1,10) >= TO_CHAR(SYSDATE-29,'YYYY-MM-DD') THEN 1 ELSE 0 END),0) month",
+      "md_user", "user_type != 'A'", null, 0),
+    q("COUNT(*) total, NVL(SUM(CASE WHEN app_flag = 'Y' THEN 1 ELSE 0 END),0) app_users", "mm_customer", null, null, 0),
+    q("req_flag, COUNT(*) cnt", "td_request", null, "GROUP BY req_flag", 1),
+    q("NVL(update_flag,'P') status, COUNT(*) cnt", "td_request", null, "GROUP BY NVL(update_flag,'P')", 1),
+    q("TO_CHAR(TRUNC(req_dt),'YYYY-MM-DD') dt, COUNT(*) cnt", "td_request", "req_dt >= TRUNC(SYSDATE)-13", "GROUP BY TRUNC(req_dt)", 1),
+    q("SUBSTR(last_login,1,10) dt, COUNT(*) cnt", "md_user", "user_type != 'A' AND SUBSTR(last_login,1,10) >= TO_CHAR(SYSDATE-13,'YYYY-MM-DD')", "GROUP BY SUBSTR(last_login,1,10)", 1),
+    q("NVL(device_type,'Unknown') device_type, COUNT(*) cnt", "md_user", "user_type != 'A'", "GROUP BY NVL(device_type,'Unknown')", 1),
+    q("COUNT(*) total, ROUND(NVL(AVG(rating),0),2) avg_rating", "td_feedback", null, null, 0),
+    q("rating, COUNT(*) cnt", "td_feedback", null, "GROUP BY rating ORDER BY rating", 1),
+    q("COUNT(*) total", "td_notification", null, null, 0),
+    q("*", "(SELECT a.sl_no, a.req_dt, a.req_flag, a.acc_type_name, a.acc_no, NVL(a.update_flag,'P') update_flag, b.first_name, b.phone FROM td_request a, mm_customer b WHERE a.req_cust_id = b.cust_cd ORDER BY a.sl_no DESC)", "ROWNUM <= 8", null, 1),
+    q("*", "(SELECT sl_no, rating, remarks, created_by, created_at FROM td_feedback ORDER BY sl_no DESC)", "ROWNUM <= 5", null, 1),
+      q("*", "(SELECT sl_no, narration message, CREATED_DT send_dt, created_by send_by FROM td_notification ORDER BY sl_no DESC)", "ROWNUM <= 5", null, 1),
+  ]);
+  res.send({ users, customers, reqByType, reqByStatus, reqTrend, loginTrend, devices, feedback, ratings, notif, recentReq, recentFeedback, recentNotif });
 });
 
 adminRouter.get("/login", (req, res) => {
@@ -78,7 +106,7 @@ const getCalList = (id) => {
 adminRouter.get('/calendar', async (req, res) => {
   var id = null;
   var resDt = await getCalList(id);
-  res.render("calendar/view", {
+  res.render("admin/calendar_view", {
     cal_dt: resDt,
     heading: "Calendar",
     sub_heading: "Calendar List",
@@ -94,7 +122,7 @@ adminRouter.get('/calendar_edit', async (req, res) => {
     var res_dt = await getCalList(id);
     calDt = res_dt.suc > 0 ? res_dt.msg : null;
   }
-  res.render("calendar/edit", {
+  res.render("admin/calendar_edit", {
     cal_data: calDt,
     heading: "Calendar",
     sub_heading: "Calendar Edit",
@@ -160,10 +188,10 @@ adminRouter.get('/calendar_delete', async (req, res) => {
 const getNotifyList = (id) => {
   return new Promise(async (resolve, reject) => {
     var pax_id = db_id,
-      fields = "sl_no, message, send_dt, send_by",
-      table_name = "td_notification",
-      where = id > 0 ? `sl_no =${id}` : "",
-      order = null,
+      fields = "SL_NO, NARRATION, SEND_USER_ID, VIEW_FLAG, CREATED_BY, TO_CHAR(CREATED_DT, 'YYYY-MM-DD HH24:MI:SS') CREATED_DT, NVL(TITLE, 'PURDCS Alert') TITLE, NVL(TYPE_CODE, 'GENERAL') TYPE_CODE, NVL(CATEGORY, 'GENERAL') CATEGORY, NVL(PRIORITY, 'NORMAL') PRIORITY, NVL(TARGET_AUDIENCE, 'INDIVIDUAL') TARGET_AUDIENCE",
+      table_name = "TD_NOTIFICATION",
+      where = id > 0 ? `SL_NO = ${id}` : "",
+      order = "ORDER BY SL_NO DESC",
       flag = id > 0 ? 0 : 1;
     var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
     resolve(resDt);
@@ -173,59 +201,65 @@ const getNotifyList = (id) => {
 adminRouter.get('/notification', async (req, res) => {
   var id = null;
   var resDt = await getNotifyList(id);
-  res.render("notification/view", {
+  res.render("notification/entry", {
     notify_dt: resDt,
     heading: "Notification",
     sub_heading: "Notification List",
     dateFormat,
     active: 'notification'
   });
-})
+});
 
-adminRouter.get('/notification_edit', async (req, res) => {
-  res.render("notification/edit", {
-    heading: "Notification",
-    sub_heading: "Notification Entry",
-    dateFormat,
-    active: 'notification'
-  });
-})
+// Admin sends manual notification (AJAX)
+adminRouter.post('/notification/send_manual', async (req, res) => {
+  var user = req.session.user ? req.session.user.USER_NAME : 'ADMIN';
+  var payload = { ...req.body, created_by: user };
+  var result = await notificationCtrl.sendManualNotification(payload, req.io);
+  res.json(result);
+});
 
-adminRouter.post('/notification_edit', async (req, res) => {
+// Form POST fallback for /admin/notification
+adminRouter.post('/notification', async (req, res) => {
+  var user = req.session.user ? req.session.user.USER_NAME : 'ADMIN';
   var data = req.body;
-  var datetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss"),
-    user = req.session.user.USER_NAME;
-  var pax_id = db_id,
-    table_name = "TD_NOTIFICATION",
-    fields = "SL_NO, MESSAGE, SEND_DT, SEND_BY",
-    fieldIndex = "((SELECT Nvl(MAX(SL_NO),0)+1 FROM TD_NOTIFICATION), :0, :1, :2)",
-    values = [data.message, dateFormat(datetime, "dd-mmm-yy"), user],
-    where = null,
-    flag = 0;
-  var resDt = await Api_Insert(
-    pax_id,
-    table_name,
-    fields,
-    fieldIndex,
-    values,
-    where,
-    flag
-  );
-  if (resDt.suc > 0) {
-    await SendNotification(data.message);
-    req.session.message = {
-      type: "success",
-      message: "Successfully Notification Send",
-    };
-    res.redirect("/admin/notification");
+  var payload = {
+    title: data.title || 'PURDCS Alert',
+    message: data.narration || data.message || '',
+    type_code: data.type_code || 'GENERAL',
+    category: data.category || 'GENERAL',
+    target_audience: (data.user_id === 'all') ? 'ALL' : 'INDIVIDUAL',
+    target_cust_id: data.user_id,
+    send_push: true,
+    created_by: user
+  };
+  var result = await notificationCtrl.sendManualNotification(payload, req.io);
+  if (result.suc > 0) {
+    req.session.message = { type: "success", message: "Successfully Sent Notification" };
   } else {
-    req.session.message = {
-      type: "danger",
-      message: "Data Not Inserted!!",
-    };
-    res.redirect("/admin/notification_edit");
+    req.session.message = { type: "danger", message: result.msg || "Error sending notification" };
   }
-})
+  res.redirect('/admin/notification');
+});
+
+// Run automated scan job
+adminRouter.post('/notification/run_auto_job', async (req, res) => {
+  var job_code = req.body.job_code;
+  var mode = req.body.mode || 'preview';
+  var result = await notificationCtrl.runAutoJob(job_code, mode, req.io);
+  res.json(result);
+});
+
+// Notification stats
+adminRouter.get('/notification/stats', async (req, res) => {
+  var result = await notificationCtrl.getNotificationStats();
+  res.json(result);
+});
+
+// Notification templates
+adminRouter.get('/notification/templates', async (req, res) => {
+  var result = await notificationCtrl.getNotificationTemplates();
+  res.json(result);
+});
 
 adminRouter.get('/notification_delete', async (req, res) => {
   var id = req.query.id;
@@ -235,15 +269,14 @@ adminRouter.get('/notification_delete', async (req, res) => {
       type: "success",
       message: "Successfully Deleted",
     };
-    res.redirect("/admin/notification");
   } else {
     req.session.message = {
       type: "danger",
       message: "Please try again later!!",
     };
-    res.redirect("/admin/notification");
   }
-})
+  res.redirect("/admin/notification");
+});
 
 adminRouter.get('/reset_mpin', (req, res) => {
   res.render('reset_mpin/reset', {
@@ -337,18 +370,23 @@ const shiftDeviceBinding = (userId, remarks, adminUser) => {
       return resolve({ suc: 0, msg: "Invalid User Phone Number" });
     }
 
+    if (typeof resetFailedAttempts === 'function') {
+      resetFailedAttempts(cleanUserId);
+    }
+
     var datetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss");
     var shiftRemarks = remarks && remarks.trim() !== '' ? remarks.trim() : 'Device shifted by admin for new handset';
     var user = adminUser || 'SUPER_ADMIN';
 
     var pax_id = db_id,
       table_name = "MD_USER",
-      fields = `DEVICE_ID = :0, PUBLIC_KEY = :1, DEVICE_TYPE = :2, RESET_REMARKS = :3, MODIFIED_BY = :4, MODIFIED_DT = :5`,
+      fields = `DEVICE_ID = :0, PUBLIC_KEY = :1, DEVICE_TYPE = :2, ACTIVE_STATUS = :3, RESET_REMARKS = :4, MODIFIED_BY = :5, MODIFIED_DT = :6`,
       fieldIndex = null,
       values = [
         null,
         null,
         null,
+        'A',
         shiftRemarks,
         user,
         dateFormat(datetime, "dd-mmm-yy")
@@ -367,6 +405,31 @@ const shiftDeviceBinding = (userId, remarks, adminUser) => {
     );
     resolve(resDt);
   });
+};
+
+// ----------------------------------------------------
+// ACCOUNT UNLOCK SYSTEM
+// ----------------------------------------------------
+const unlockUserAccount = async (userId, adminUser, io) => {
+  var cleanUserId = userId ? userId.toString().split(' ').join('') : '';
+  cleanUserId = cleanUserId.length > 10 ? cleanUserId.slice(-10) : cleanUserId;
+  if (!cleanUserId) {
+    return { suc: 0, msg: "Invalid User Phone Number" };
+  }
+
+  var adminName = adminUser || 'ADMIN';
+  var resDt = await unlockUserAccountInDb(cleanUserId, adminName);
+  
+  if (resDt && resDt.suc > 0) {
+    // Send FCM push notification and in-app alert to user's device
+    notificationCtrl.sendAccountUnlockedNotification({
+      phone_no: cleanUserId,
+      admin_user: adminName,
+      io: io
+    }).catch(err => console.error('[UnlockPush] Error dispatching unlock notification:', err.message));
+  }
+
+  return resDt;
 };
 
 adminRouter.get('/shift_device', async (req, res) => {
@@ -421,12 +484,16 @@ adminRouter.post('/shift_device', async (req, res) => {
 const getReqList = (id) => {
   return new Promise(async (resolve, reject) => {
     var pax_id = db_id,
-      fields = "a.sl_no, a.req_dt, a.req_cust_id, a.acc_type_id, a.acc_type_name, a.acc_no, a.req_flag, a.frm_dt, a.to_dt, a.update_flag, a.remarks, b.FIRST_NAME, b.EMAIL, b.PHONE",
+      fields = "a.sl_no, a.req_dt, a.req_cust_id, a.acc_type_id, a.acc_type_name, a.acc_no, a.req_flag, a.frm_dt, a.to_dt, NVL(a.update_flag,'P') update_flag, a.remarks, a.sr_no, a.req_type_name, a.branch_code, a.branch_name, a.exp_completion_dt, a.branch_remarks, a.escalated_flag, a.escalation_reason, a.escalated_to, a.escalated_at, a.closure_confirm_flag, a.closed_at, a.closed_by, a.closure_remarks, a.req_details, a.updated_by, a.updated_at, b.FIRST_NAME, b.EMAIL, b.PHONE",
       table_name = "td_request a, MM_CUSTOMER b",
-      where = id > 0 ? `a.REQ_CUST_ID = b.CUST_CD AND sl_no =${id}` : "a.REQ_CUST_ID = b.CUST_CD",
-      order = null,
+      where = id > 0 ? `a.REQ_CUST_ID = b.CUST_CD AND a.sl_no = ${id}` : "a.REQ_CUST_ID = b.CUST_CD",
+      order = "ORDER BY a.sl_no DESC",
       flag = id > 0 ? 0 : 1;
     var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
+    if (resDt.suc == 0 && resDt.msg && (resDt.msg.toString().includes('ORA-00904') || resDt.msg.toString().includes('invalid identifier'))) {
+      var fallbackFields = "a.sl_no, a.req_dt, a.req_cust_id, a.acc_type_id, a.acc_type_name, a.acc_no, a.req_flag, a.frm_dt, a.to_dt, NVL(a.update_flag,'P') update_flag, a.remarks, b.FIRST_NAME, b.EMAIL, b.PHONE";
+      resDt = await F_Select(pax_id, fallbackFields, table_name, where, order, flag);
+    }
     resolve(resDt);
   });
 };
@@ -436,46 +503,112 @@ adminRouter.get('/request', async (req, res) => {
   var resDt = await getReqList(id);
   res.render("request/view", {
     req_dt: resDt,
-    heading: "Request",
-    sub_heading: "Request List",
+    heading: "Service Requests",
+    sub_heading: "Customer Service Requests & Workflows",
     dateFormat,
     active: 'request'
   });
-})
+});
 
 adminRouter.get('/request_edit', async (req, res) => {
   var id = req.query.id > 0 ? req.query.id : null;
   var reqDt = null;
+  var branchList = [];
+  var histList = [];
+
   if (id > 0) {
     var res_dt = await getReqList(id);
     reqDt = res_dt.suc > 0 ? res_dt.msg : null;
+
+    // Fetch branch list for assignment
+    try {
+      var brnRes = await F_Select(db_id, "brn_cd, brn_name", "m_branch", null, "ORDER BY brn_name", 1);
+      if (brnRes.suc > 0 && Array.isArray(brnRes.msg)) {
+        branchList = brnRes.msg;
+      }
+    } catch (e) {
+      console.log("Branch fetch error:", e);
+    }
+
+    // Fetch status history audit trail
+    try {
+      var histRes = await F_Select(db_id, "hist_id, req_sl_no, status, status_desc, remarks, action_by, action_at", "TD_REQUEST_HISTORY", `req_sl_no = ${id}`, "ORDER BY hist_id DESC", 1);
+      if (histRes.suc > 0 && Array.isArray(histRes.msg)) {
+        histList = histRes.msg;
+      }
+    } catch (e) {
+      console.log("History fetch error:", e);
+    }
   }
+
   res.render("request/edit", {
     req_data: reqDt,
-    heading: "Request",
-    sub_heading: "Request Edit",
+    branches: branchList,
+    history: histList,
+    heading: "Process Service Request",
+    sub_heading: "Review, Assign, Escalate & Resolve Request",
     dateFormat,
     active: 'request'
   });
-})
+});
 
 adminRouter.post("/request_edit", async (req, res) => {
   var data = req.body;
   var datetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss"),
-    user = req.session.user.USER_NAME,
+    user = (req.session && req.session.user) ? req.session.user.USER_NAME : 'Admin',
     id = data.sl_no;
-  var pax_id = db_id,
-    table_name = "TD_REQUEST",
-    fields = "UPDATE_FLAG = :0, REMARKS = :1, UPDATED_BY = :2, UPDATED_AT = :3",
+  var pax_id = db_id;
+
+  var branchCode = data.branch_code || '';
+  var branchName = data.branch_name || '';
+  var expCompDt = data.exp_completion_dt ? dateFormat(data.exp_completion_dt, "dd-mmm-yy") : null;
+  var branchRemarks = data.branch_remarks || '';
+  var remarks = data.remarks || '';
+  var updateFlag = data.update_flag || 'P';
+
+  // Escalation Option handling
+  var isEscalated = data.escalated_flag == 'Y' ? 'Y' : 'N';
+  var escalationReason = data.escalation_reason || '';
+  var escalatedTo = data.escalated_to || '';
+  var escalatedAt = isEscalated == 'Y' ? dateFormat(datetime, "dd-mmm-yy") : null;
+
+  // Closure Confirmation handling
+  var isClosureConfirmed = data.closure_confirm_flag == 'Y' ? 'Y' : 'N';
+  var closedAt = isClosureConfirmed == 'Y' ? dateFormat(datetime, "dd-mmm-yy") : null;
+  var closedBy = isClosureConfirmed == 'Y' ? user : null;
+  var closureRemarks = data.closure_remarks || '';
+
+  // Synchronize status
+  if (isClosureConfirmed == 'Y') {
+    updateFlag = 'C'; // Closed
+  } else if (isEscalated == 'Y' && updateFlag != 'R') {
+    updateFlag = 'E'; // Escalated
+  }
+
+  var table_name = "TD_REQUEST",
+    fields = "UPDATE_FLAG = :0, REMARKS = :1, BRANCH_CODE = :2, BRANCH_NAME = :3, EXP_COMPLETION_DT = :4, BRANCH_REMARKS = :5, ESCALATED_FLAG = :6, ESCALATION_REASON = :7, ESCALATED_TO = :8, ESCALATED_AT = :9, CLOSURE_CONFIRM_FLAG = :10, CLOSED_AT = :11, CLOSED_BY = :12, CLOSURE_REMARKS = :13, UPDATED_BY = :14, UPDATED_AT = :15",
     fieldIndex = null,
     values = [
-      data.update_flag,
-      data.remarks,
+      updateFlag,
+      remarks,
+      branchCode,
+      branchName,
+      expCompDt,
+      branchRemarks,
+      isEscalated,
+      escalationReason,
+      escalatedTo,
+      escalatedAt,
+      isClosureConfirmed,
+      closedAt,
+      closedBy,
+      closureRemarks,
       user,
-      dateFormat(datetime, "dd-mmm-yy"),
+      dateFormat(datetime, "dd-mmm-yy")
     ],
     where = `SL_NO = ${id}`,
     flag = 1;
+
   var resDt = await Api_Insert(
     pax_id,
     table_name,
@@ -485,16 +618,61 @@ adminRouter.post("/request_edit", async (req, res) => {
     where,
     flag
   );
+
+  // Fallback if database has not yet run the ALTER script
+  if (resDt.suc == 0 && resDt.msg && (resDt.msg.toString().includes('ORA-00904') || resDt.msg.toString().includes('invalid identifier'))) {
+    var legacyFields = "UPDATE_FLAG = :0, REMARKS = :1, UPDATED_BY = :2, UPDATED_AT = :3";
+    var legacyValues = [
+      updateFlag,
+      remarks,
+      user,
+      dateFormat(datetime, "dd-mmm-yy"),
+    ];
+    resDt = await Api_Insert(
+      pax_id,
+      table_name,
+      legacyFields,
+      null,
+      legacyValues,
+      where,
+      1
+    );
+  }
+
   if (resDt.suc > 0) {
+    // Insert Complete Status History Record
+    try {
+      var statusLabels = {
+        'P': 'Pending Review',
+        'W': 'In-Progress / Under Review',
+        'A': 'Approved / Resolved',
+        'R': 'Rejected',
+        'E': 'Escalated to Higher Authority',
+        'C': 'Closed & Confirmed'
+      };
+      var histFields = "HIST_ID, REQ_SL_NO, STATUS, STATUS_DESC, REMARKS, ACTION_BY, ACTION_AT";
+      var histIndex = "((SELECT Nvl(MAX(HIST_ID),0)+1 FROM TD_REQUEST_HISTORY), :0, :1, :2, :3, :4, SYSDATE)";
+      var histValues = [
+        id,
+        updateFlag,
+        statusLabels[updateFlag] || `Status set to ${updateFlag}`,
+        branchRemarks || remarks || closureRemarks || escalationReason || 'Status updated by branch officer',
+        user
+      ];
+      await Api_Insert(pax_id, "TD_REQUEST_HISTORY", histFields, histIndex, histValues, null, 0);
+    } catch (histErr) {
+      console.log("History logging notice:", histErr);
+    }
+
     req.session.message = {
       type: "success",
-      message: "Successfully Updated",
+      message: `Service Request #${id} updated successfully`,
     };
     res.redirect("/admin/request");
   } else {
     req.session.message = {
       type: "danger",
-      message: "Data Not Inserted!!",
+      message: "Data Not Updated: " + (resDt.msg || 'Database error'),
     };
     res.redirect("/admin/request_edit?id=" + id);
   }
@@ -599,4 +777,39 @@ adminRouter.get('/reset_device', async (req, res) => {
   res.redirect("/admin/user_list");
 });
 
-module.exports = { adminRouter, shiftDeviceBinding };
+adminRouter.get('/unlock_user', async (req, res) => {
+  var id = req.query.id;
+  if (!id) {
+    req.session.message = {
+      type: "danger",
+      message: "User ID is required",
+    };
+    return res.redirect("/admin/user_list");
+  }
+  var user = req.session && req.session.user ? req.session.user.USER_NAME : 'ADMIN';
+  var resDt = await unlockUserAccount(id, user, req.io);
+  if (resDt.suc > 0) {
+    req.session.message = {
+      type: "success",
+      message: "Account for " + id + " has been successfully unlocked. Failed attempts have been reset and notification sent.",
+    };
+  } else {
+    req.session.message = {
+      type: "danger",
+      message: "Failed to unlock account: " + (resDt.msg || "Unknown error"),
+    };
+  }
+  res.redirect("/admin/user_list");
+});
+
+adminRouter.post('/unlock_user', async (req, res) => {
+  var id = req.body.user_id;
+  if (!id) {
+    return res.json({ suc: 0, msg: "User ID is required" });
+  }
+  var user = req.session && req.session.user ? req.session.user.USER_NAME : 'ADMIN';
+  var resDt = await unlockUserAccount(id, user, req.io);
+  return res.json(resDt);
+});
+
+module.exports = { adminRouter, shiftDeviceBinding, unlockUserAccount };
