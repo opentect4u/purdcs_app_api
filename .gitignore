@@ -5,3 +5,9 @@ instantclient/
 masterController_05082025.js
 masterController_backup_08_06_2026.js
 conString.js
+serviceAccountKey.json
+.DS_Store
+CLAUDE.md
+notification_migration.sql
+service_request_migration.sql
+router/INSERT INTO md_emp_agent (emp_id, emp_na.sql

@@ -138,9 +138,9 @@ adminRouter.post('/calendar_edit', async (req, res) => {
     id = data.sl_no;
   var pax_id = db_id,
     table_name = "TD_CALENDAR",
-    fields = id > 0 ? "EVENT_NAME = :0, EVENT_DT = :1, DESCRIPTION = :2, MODIFIED_BY = :3, MODIFIED_DT = :4" : "SL_NO, EVENT_NAME, EVENT_DT, DESCRIPTION, CREATED_BY, CREATED_DT",
-    fieldIndex = id > 0 ? null : "((SELECT Nvl(MAX(SL_NO),0)+1 FROM TD_CALENDAR), :0, :1, :2, :3, :4)",
-    values = id > 0 ? [data.event_name, dateFormat(data.event_dt, "dd-mmm-yy"), data.description, user, dateFormat(datetime, "dd-mmm-yy")] : [data.event_name, dateFormat(data.event_dt, "dd-mmm-yy"), data.description, user, dateFormat(datetime, "dd-mmm-yy")],
+    fields = id > 0 ? "CAL_DT = :0, CAL_EVENT = :1, MODIFIED_BY = :2, MODIFIED_DT = :3" : "SL_NO, CAL_DT, CAL_EVENT, CREATED_BY, CREATED_DT",
+    fieldIndex = id > 0 ? null : "((SELECT Nvl(MAX(SL_NO),0)+1 FROM TD_CALENDAR), :0, :1, :2, :3)",
+    values = id > 0 ? [dateFormat(data.cal_dt, "dd-mmm-yy"), data.cal_event, user, dateFormat(datetime, "dd-mmm-yy")] : [dateFormat(data.cal_dt, "dd-mmm-yy"), data.cal_event, user, dateFormat(datetime, "dd-mmm-yy")],
     where = id > 0 ? `SL_NO = ${id}` : null,
     flag = id > 0 ? 1 : 0;
   var resDt = await Api_Insert(
