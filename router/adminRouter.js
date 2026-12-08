@@ -93,7 +93,7 @@ adminRouter.post("/login", async (req, res) => {
 const getCalList = (id) => {
   return new Promise(async (resolve, reject) => {
     var pax_id = db_id,
-      fields = "sl_no, event_name, event_dt, description",
+      fields = "sl_no, '' event_name, cal_dt event_dt, CAL_EVENT description",
       table_name = "td_calendar",
       where = id > 0 ? `sl_no =${id}` : "",
       order = null,
