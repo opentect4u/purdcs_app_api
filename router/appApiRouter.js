@@ -181,8 +181,8 @@ appApiRouter.post('/deposit_tns_dtls', async (req, res) => {
   var acc_num = data.acc_num,
     acc_type = data.acc_type;
   var pax_id = db_id,
-    fields = acc_type != 11 ? "ROWNUM as sl_no, (trans_dt+1)trans_dt, trans_cd, initcap(particulars)particulars, trans_type,amount" : `ROWNUM as sl_no, (paid_dt+1) trans_dt,'By Collection' particulars, trans_type,paid_amt amount`, //"trans_dt,trans_cd,particulars,trans_type,amount",
-    table_name = acc_type != 11 ? `(SELECT trans_dt, trans_cd, particulars, trans_type,amount FROM V_TRANS_DTLS WHERE acc_type_cd = ${acc_type} AND acc_num ='${acc_num}' ORDER BY trans_dt desc, trans_cd)` : `(SELECT paid_dt,trans_type,paid_amt FROM TM_DAILY_DEPOSIT WHERE acc_num ='${acc_num}' and trans_type = 'D' ORDER BY paid_dt desc)`,//"V_TRANS_DTLS",
+    fields = acc_type != 11 ? "ROWNUM as sl_no, trans_dt, trans_cd, initcap(particulars)particulars, trans_type,amount" : `ROWNUM as sl_no, paid_dt trans_dt,'By Collection' particulars, trans_type,paid_amt amount`, //"trans_dt,trans_cd,particulars,trans_type,amount",
+    table_name = acc_type != 11 ? `(SELECT TO_CHAR(trans_dt, 'YYYY-MM-DD') trans_dt, trans_cd, particulars, trans_type,amount FROM V_TRANS_DTLS WHERE acc_type_cd = ${acc_type} AND acc_num ='${acc_num}' ORDER BY trans_dt desc, trans_cd)` : `(SELECT TO_CHAR(paid_dt, 'YYYY-MM-DD') paid_dt,trans_type,paid_amt FROM TM_DAILY_DEPOSIT WHERE acc_num ='${acc_num}' and trans_type = 'D' ORDER BY paid_dt desc)`,//"V_TRANS_DTLS",
     where = `ROWNUM<=15`,
     order = null,
     flag = 1;
@@ -198,7 +198,7 @@ appApiRouter.post('/deposit_acc_dtls', async (req, res) => {
   // console.log(data)
   var pax_id = db_id,
     // fields = "a.cust_cd, a.oprn_instr_cd, a.constitution_cd, (a.opening_dt+1) opening_dt, a.instl_amt, a.instl_no, (a.mat_dt+1) mat_dt, a.dep_period, a.prn_amt + a.intt_amt, round(a.intt_rt,2) intt_rt, Decode (a.ACC_TYPE_CD, 1, a.CLR_BAL, 6, f_get_rd_prn (a.ACC_NUM,sysdate), 7, a.CLR_BAL, 9, a.CLR_BAL, a. PRN_AMT) Balance , Decode(a.lock_mode,'L','Locked','Unlocked') lock_mode",
-    fields = `a.cust_cd, a.oprn_instr_cd, c.oprn_desc, a.constitution_cd, (a.opening_dt + 1) AS opening_dt, a.instl_amt, a.instl_no, (a.mat_dt + 1) AS mat_dt, a.dep_period, (a.prn_amt + a.intt_amt) AS total_amt, ROUND(a.intt_rt, 2) AS intt_rt, CASE a.ACC_TYPE_CD WHEN 1 THEN a.CLR_BAL WHEN 6 THEN f_get_rd_prn(a.ACC_NUM, SYSDATE) WHEN 7 THEN a.CLR_BAL WHEN 9 THEN a.CLR_BAL ELSE a.PRN_AMT END AS Balance, CASE a.lock_mode WHEN 'L' THEN 'Locked' ELSE 'Unlocked' END AS lock_mode, CASE WHEN a.acc_type_cd IN (2,3,4,5) THEN F_CALCTDINTT_REG(a.acc_type_cd,a.prn_amt,TO_DATE(SYSDATE, 'dd/mm/yyyy'), a.acc_status, ( ADD_MONTHS( a.opening_dt, (TO_NUMBER(REGEXP_SUBSTR(a.dep_period, 'Year=(\\d+)', 1, 1, NULL, 1)) * 12) + TO_NUMBER(REGEXP_SUBSTR(a.dep_period, 'Month=(\\d+)', 1, 1, NULL, 1)) ) + TO_NUMBER(REGEXP_SUBSTR(a.dep_period, 'Day=(\\d+)', 1, 1, NULL, 1)) ) - a.opening_dt, a.intt_rt) WHEN a.acc_type_cd = 6 THEN F_CALCRDINTT_REG(1, '0', a.instl_amt, a.instl_no, a.intt_rt) ELSE 0 END AS mat_intt_amt, CASE WHEN a.acc_type_cd = 1 THEN F_GET_LAST_SBINTT_AMT(a.acc_num, to_date('${dateFormat(new Date(), 'dd/mm/yyyy')}', 'dd/mm/yyyy')) ELSE 0 END AS last_intt_paid_amt, CASE WHEN a.acc_type_cd = 1 THEN F_GET_LAST_SBINTT_DATE(a.acc_num, to_date('${dateFormat(new Date(), 'dd/mm/yyyy')}', 'dd/mm/yyyy')) ELSE NULL END AS last_intt_paid_date`,
+    fields = `a.cust_cd, a.oprn_instr_cd, c.oprn_desc, a.constitution_cd, TO_CHAR(a.opening_dt, 'YYYY-MM-DD') AS opening_dt, a.instl_amt, a.instl_no, TO_CHAR(a.mat_dt, 'YYYY-MM-DD') AS mat_dt, a.dep_period, (a.prn_amt + a.intt_amt) AS total_amt, ROUND(a.intt_rt, 2) AS intt_rt, CASE a.ACC_TYPE_CD WHEN 1 THEN a.CLR_BAL WHEN 6 THEN f_get_rd_prn(a.ACC_NUM, SYSDATE) WHEN 7 THEN a.CLR_BAL WHEN 9 THEN a.CLR_BAL ELSE a.PRN_AMT END AS Balance, CASE a.lock_mode WHEN 'L' THEN 'Locked' ELSE 'Unlocked' END AS lock_mode, CASE WHEN a.acc_type_cd IN (2,3,4,5) THEN F_CALCTDINTT_REG(a.acc_type_cd,a.prn_amt,TO_DATE(SYSDATE, 'dd/mm/yyyy'), a.acc_status, ( ADD_MONTHS( a.opening_dt, (TO_NUMBER(REGEXP_SUBSTR(a.dep_period, 'Year=(\\d+)', 1, 1, NULL, 1)) * 12) + TO_NUMBER(REGEXP_SUBSTR(a.dep_period, 'Month=(\\d+)', 1, 1, NULL, 1)) ) + TO_NUMBER(REGEXP_SUBSTR(a.dep_period, 'Day=(\\d+)', 1, 1, NULL, 1)) ) - a.opening_dt, a.intt_rt) WHEN a.acc_type_cd = 6 THEN F_CALCRDINTT_REG(1, '0', a.instl_amt, a.instl_no, a.intt_rt) ELSE 0 END AS mat_intt_amt, CASE WHEN a.acc_type_cd = 1 THEN F_GET_LAST_SBINTT_AMT(a.acc_num, to_date('${dateFormat(new Date(), 'dd/mm/yyyy')}', 'dd/mm/yyyy')) ELSE 0 END AS last_intt_paid_amt, CASE WHEN a.acc_type_cd = 1 THEN F_GET_LAST_SBINTT_DATE(a.acc_num, to_date('${dateFormat(new Date(), 'dd/mm/yyyy')}', 'dd/mm/yyyy')) ELSE NULL END AS last_intt_paid_date`,
     table_name = "TM_DEPOSIT a, MM_ACC_TYPE b, mm_operational_instr c",
     where = `a.acc_type_cd= b.acc_type_cd AND a.oprn_instr_cd=c.oprn_cd AND a.acc_type_cd=${acc_type} AND a.acc_num = '${acc_num}' AND a.renew_id = (SELECT max(renew_id) FROM tm_deposit WHERE acc_type_cd = ${acc_type} AND acc_num = '${acc_num}')`,
     order = null,
@@ -213,7 +213,7 @@ appApiRouter.post('/daily_deposit_download', async (req, res) => {
     frmdt = dateFormat(data.frm_dt, "dd/mm/yyyy"),
     todt = dateFormat(data.to_dt, "dd/mm/yyyy");
   var pax_id = db_id,
-    fields = "acc_num, trans_type, (paid_dt+1) paid_dt, paid_amt, balance_amt",
+    fields = "acc_num, trans_type, TO_CHAR(paid_dt, 'YYYY-MM-DD') paid_dt, paid_amt, balance_amt",
     table_name = "TM_DAILY_DEPOSIT",
     where = `acc_num ='${acc_num}' AND PAID_DT BETWEEN TO_DATE('${frmdt}', 'dd/mm/yyyy') AND TO_DATE('${todt}', 'dd/mm/yyyy')`,
     order = 'ORDER BY PAID_DT, TRANS_CD',
@@ -231,7 +231,7 @@ appApiRouter.post('/deposit_download_stmt', async (req, res) => {
   var pax_id = db_id,
     pro_query = `DECLARE AD_ACC_TYPE_CD NUMBER; AS_ACC_NUM VARCHAR2(200); ADT_FROM_DT DATE; ADT_TO_DT DATE; BEGIN AD_ACC_TYPE_CD := ${acc_type};AS_ACC_NUM := '${acc_num}';ADT_FROM_DT := TO_DATE('${frmdt}', 'dd/mm/yyyy');ADT_TO_DT := TO_DATE('${todt}', 'dd/mm/yyyy');P_ACC_STMT(AD_ACC_TYPE_CD => AD_ACC_TYPE_CD,AS_ACC_NUM => AS_ACC_NUM,ADT_FROM_DT => ADT_FROM_DT,ADT_TO_DT => ADT_TO_DT); END;`,
     table_name = 'tt_acc_stmt',
-    fields = '(TRANS_DT+1) TRANS_DT, PARTICULARS, DR_AMT, CR_AMT, ROUND(BALANCE, 2) BALANCE, SRL_NO, INSTRUMENT_NUM',
+    fields = `TO_CHAR(TRANS_DT, 'YYYY-MM-DD') TRANS_DT, PARTICULARS, DR_AMT, CR_AMT, ROUND(BALANCE, 2) BALANCE, SRL_NO, INSTRUMENT_NUM`,
     where = null,
     order = null;
   // console.log(pro_query);
@@ -286,7 +286,7 @@ appApiRouter.post('/loan_tns_dtls', async (req, res) => {
   var loan_id = data.loan_id;
   var pax_id = db_id,
     fields = `ROWNUM as sl_no,trans_dt,trans_cd, trans_type trans_flag,  decode(trans_type,'B','Disbursement', 'I', 'Interest', 'R','Recovery', 'O','Overdue') trans_type, disb_amt, prn_recov, intt_recov, intt_calc, PRN_TRF`,//"trans_dt, trans_cd, decode(trans_type,'B','DISBURSEMENT', 'I', 'INTEREST CALCULATION', 'R','RECOVERY', 'O','OVERDUE TRANSFER') trans_type, disb_amt, curr_prn_recov+ovd_prn_recov prn_recov, curr_intt_recov+ovd_intt_recov intt_recov, curr_intt_calculated+ovd_intt_calculated intt_calc, PRN_TRF, curr_prn, ovd_prn, curr_intt, ovd_intt, last_intt_calc_dt",
-    table_name = `(SELECT trans_dt,trans_cd,trans_type, disb_amt, curr_prn_recov+ovd_prn_recov prn_recov, curr_intt_recov+ovd_intt_recov intt_recov, curr_intt_calculated+ovd_intt_calculated intt_calc, PRN_TRF FROM GM_LOAN_TRANS WHERE loan_id ='${loan_id}' ORDER BY trans_dt desc,trans_cd)`,//"GM_LOAN_TRANS",
+    table_name = `(SELECT TO_CHAR(TRANS_DT, 'YYYY-MM-DD') trans_dt,trans_cd,trans_type, disb_amt, curr_prn_recov+ovd_prn_recov prn_recov, curr_intt_recov+ovd_intt_recov intt_recov, curr_intt_calculated+ovd_intt_calculated intt_calc, PRN_TRF FROM GM_LOAN_TRANS WHERE loan_id ='${loan_id}' ORDER BY trans_dt desc,trans_cd)`,//"GM_LOAN_TRANS",
     where = 'ROWNUM<=15',//`loan_id ='${loan_id}'`,
     order = null,//'ORDER BY trans_dt DESC, trans_cd',
     flag = 1;
@@ -315,7 +315,7 @@ appApiRouter.post('/loan_stmt_download', async (req, res) => {
     frmdt = dateFormat(data.frm_dt, "dd-mmm-yy"),
     todt = dateFormat(data.to_dt, "dd-mmm-yy");
   var pax_id = db_id,
-    fields = "trans_dt, trans_cd, decode(trans_type,'B','Disbursement', 'I', 'Interest', 'R','Recovery', 'O','Overdue') trans_type, disb_amt, curr_prn_recov+ovd_prn_recov prn_recov, curr_intt_recov+ovd_intt_recov intt_recov, curr_intt_calculated+ovd_intt_calculated intt_calc, PRN_TRF, curr_prn, ovd_prn, curr_intt, ovd_intt, last_intt_calc_dt",
+    fields = "TO_CHAR(TRANS_DT, 'YYYY-MM-DD') trans_dt, trans_cd, decode(trans_type,'B','Disbursement', 'I', 'Interest', 'R','Recovery', 'O','Overdue') trans_type, disb_amt, curr_prn_recov+ovd_prn_recov prn_recov, curr_intt_recov+ovd_intt_recov intt_recov, curr_intt_calculated+ovd_intt_calculated intt_calc, PRN_TRF, curr_prn, ovd_prn, curr_intt, ovd_intt, TO_CHAR(last_intt_calc_dt, 'YYYY-MM-DD') last_intt_calc_dt",
     table_name = "GM_LOAN_TRANS",
     where = `loan_id ='${loan_id}' AND trans_dt BETWEEN '${frmdt}' AND '${todt}'`,
     order = 'ORDER BY trans_dt, trans_cd',
@@ -375,7 +375,7 @@ appApiRouter.post("/login", async (req, res) => {
     var pax_id = db_id,
       // fields = "'7205560224' user_cd, mpin, last_login, active_status, initcap(user_name)user_name, '10116664' cust_cd, img_path, device_id, public_key, device_type, terms_accepted, privacy_accepted",
       // fields = "'9861447748' user_cd, mpin, last_login, active_status, initcap(user_name)user_name, '10111499' cust_cd, img_path, device_id, public_key, device_type, terms_accepted, privacy_accepted",
-      fields = "user_cd, mpin, last_login, active_status, initcap(user_name)user_name, '10116584' cust_cd, img_path, device_id, public_key, device_type, terms_accepted, privacy_accepted",
+      fields = "user_cd, mpin, last_login, active_status, initcap(user_name)user_name, cust_cd, img_path, device_id, public_key, device_type, terms_accepted, privacy_accepted",
       table_name = "md_user",
       where = `user_cd ='${userId}'`,
       order = null,
