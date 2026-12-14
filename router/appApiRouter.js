@@ -460,6 +460,21 @@ appApiRouter.post("/login", async (req, res) => {
           }
         }
 
+        // Update LAST_LOGIN timestamp in MD_USER on successful login
+        var loginDatetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss");
+        if (!isTester) {
+          await Api_Insert(
+            pax_id,
+            "MD_USER",
+            `LAST_LOGIN = :0, MODIFIED_BY = :1, MODIFIED_DT = :2`,
+            null,
+            [loginDatetime, userId, dateFormat(loginDatetime, "dd-mmm-yy")],
+            `USER_CD = '${userId}'`,
+            1
+          );
+        }
+        resDt.msg["LAST_LOGIN"] = loginDatetime;
+
         res_dt = { suc: 1, msg: resDt.msg };
       } else {
         // WRONG PIN HANDLING
@@ -1748,6 +1763,493 @@ appApiRouter.post("/unlock_user", async (req, res) => {
   } catch (err) {
     res.send({ suc: 0, msg: err.message || err });
   }
+});
+
+// ============================================================================
+// DEPOSIT & LOAN ENQUIRY ENDPOINTS (Backed by TD_REQUEST & TD_REQUEST_HISTORY)
+// ============================================================================
+const escSql = (v) => String(v == null ? '' : v).replace(/'/g, "''").trim();
+
+const mapRequestStatusToEnquiryStatus = (flag) => {
+  switch ((flag || 'P').toString().trim().toUpperCase()) {
+    case 'W': return 'IN_PROGRESS';
+    case 'A': return 'APPROVED';
+    case 'R': return 'REJECTED';
+    case 'E': return 'ESCALATED';
+    case 'C': return 'CLOSED';
+    default: return 'REPORTED_TO_ADMIN';
+  }
+};
+
+const mapEnquiryStatusToRequestFlag = (status) => {
+  switch ((status || '').toString().trim().toUpperCase()) {
+    case 'IN_PROGRESS':
+    case 'CONTACTED':
+    case 'ASSIGNED_TO_AGENT':
+    case 'ASSIGNED_TO_EMPLOYEE':
+      return 'W';
+    case 'APPROVED':
+    case 'CONVERTED':
+      return 'A';
+    case 'REJECTED':
+      return 'R';
+    case 'ESCALATED':
+      return 'E';
+    case 'CLOSED':
+      return 'C';
+    default:
+      return null;
+  }
+};
+
+const parseReqDetails = (raw) => {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return {};
+  }
+};
+
+const fetchEnquiryActions = async (slNo) => {
+  try {
+    const histRes = await F_Select(
+      db_id,
+      "HIST_ID, REQ_SL_NO, STATUS, STATUS_DESC, REMARKS, ACTION_BY, TO_CHAR(ACTION_AT, 'YYYY-MM-DD HH24:MI') ACTION_DT",
+      "TD_REQUEST_HISTORY",
+      `REQ_SL_NO = ${parseInt(slNo, 10)}`,
+      "ORDER BY HIST_ID ASC",
+      1
+    );
+    if (histRes.suc > 0 && Array.isArray(histRes.msg)) {
+      return histRes.msg.map((h) => ({
+        action_id: h.HIST_ID,
+        enquiry_id: h.REQ_SL_NO,
+        action_dt: h.ACTION_DT || '',
+        action_type: h.STATUS || 'NOTE',
+        action_title: h.STATUS_DESC || 'Status Update',
+        action_by_id: h.ACTION_BY || '',
+        action_by_name: h.ACTION_BY === 'ADMIN' ? 'Bank Admin' : (h.ACTION_BY || 'Customer'),
+        action_by_role: h.ACTION_BY === 'ADMIN' ? 'ADMIN' : 'CUSTOMER',
+        new_status: mapRequestStatusToEnquiryStatus(h.STATUS),
+        remarks: h.REMARKS || '',
+      }));
+    }
+  } catch (e) {
+    console.error("fetchEnquiryActions error:", e.message);
+  }
+  return [];
+};
+
+const checkStaffOrAgentRole = async (custId, custType) => {
+  if (custType && custType.toString().trim().toUpperCase() === 'M') {
+    return { suc: 1, role: 'EMPLOYEE', isStaffOrAgent: true, roleLabel: 'Bank Employee' };
+  }
+  try {
+    const cleanId = escSql(custId);
+    if (cleanId) {
+      const custRes = await F_Select(db_id, "CUST_TYPE", "MM_CUSTOMER", `CUST_CD = '${cleanId}'`, null, 0);
+      if (custRes.suc > 0 && custRes.msg && (custRes.msg.CUST_TYPE || '').toString().trim().toUpperCase() === 'M') {
+        return { suc: 1, role: 'EMPLOYEE', isStaffOrAgent: true, roleLabel: 'Bank Employee' };
+      }
+    }
+  } catch (_) {}
+  return { suc: 1, role: 'CUSTOMER', isStaffOrAgent: false, roleLabel: 'Member / Customer' };
+};
+
+// --- DEPOSIT ENQUIRY ROUTES ---
+appApiRouter.post('/deposit_enquiry/check_role', async (req, res) => {
+  const result = await checkStaffOrAgentRole(req.body.cust_id, req.body.cust_type);
+  res.send(result);
+});
+
+appApiRouter.post('/deposit_enquiry/submit', async (req, res) => {
+  try {
+    const data = req.body || {};
+    const custId = escSql(data.cust_id);
+    if (!custId) {
+      return res.send({ suc: 0, msg: 'Customer ID is required.' });
+    }
+
+    const now = new Date();
+    const enqNo = `ENQ-${dateFormat(now, "yyyymmdd")}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const reqDt = dateFormat(now, "dd-mmm-yy");
+    const prodCode = (data.prod_code || 'FD').toString().trim();
+    const prodName = (data.prod_name || 'Deposit Scheme').toString().trim();
+    const branchCode = (data.branch_code || '101').toString().trim();
+    const branchName = (data.branch_name || 'Main Branch, Puri').toString().trim();
+    const remarks = (data.remarks || `Deposit enquiry for ${prodName}`).toString().trim().slice(0, 480);
+
+    const detailsObj = {
+      cust_name: data.cust_name || '',
+      phone_no: data.phone_no || '',
+      email: data.email || '',
+      prod_code: prodCode,
+      prod_name: prodName,
+      proposed_amount: Number(data.proposed_amount || 0),
+      tenure_months: parseInt(data.tenure_months || 12, 10),
+      category_type: data.category_type || 'GENERAL',
+      applied_rate: Number(data.applied_rate || 0),
+      est_maturity_amt: Number(data.est_maturity_amt || 0),
+      preferred_mode: data.preferred_mode || 'BRANCH_VISIT',
+      appointment_dt: data.appointment_dt || null,
+      appointment_slot: data.appointment_slot || null,
+    };
+
+    const fields = "SL_NO, REQ_DT, REQ_CUST_ID, ACC_TYPE_ID, ACC_TYPE_NAME, ACC_NO, REQ_FLAG, UPDATE_FLAG, REMARKS, SR_NO, REQ_TYPE_NAME, BRANCH_CODE, BRANCH_NAME, REQ_DETAILS";
+    const fieldIndex = "((SELECT Nvl(MAX(SL_NO),0)+1 FROM TD_REQUEST), :0, :1, :2, :3, :4, :5, :6, :7, :8, :9, :10, :11, :12)";
+    const values = [
+      reqDt,
+      custId,
+      prodCode,
+      prodName,
+      '',
+      'NEW_DEP',
+      'P',
+      remarks,
+      enqNo,
+      `Deposit Enquiry - ${prodCode}`,
+      branchCode,
+      branchName,
+      JSON.stringify(detailsObj).slice(0, 3900),
+    ];
+
+    const resDt = await Api_Insert(db_id, "TD_REQUEST", fields, fieldIndex, values, null, 0);
+    if (resDt.suc > 0) {
+      const slRes = await F_Select(db_id, "SL_NO", "TD_REQUEST", `SR_NO = '${escSql(enqNo)}'`, null, 0);
+      const reqSlNo = slRes.suc > 0 && slRes.msg ? slRes.msg.SL_NO : null;
+      if (reqSlNo) {
+        await Api_Insert(
+          db_id,
+          "TD_REQUEST_HISTORY",
+          "HIST_ID, REQ_SL_NO, STATUS, STATUS_DESC, REMARKS, ACTION_BY, ACTION_AT",
+          "((SELECT Nvl(MAX(HIST_ID),0)+1 FROM TD_REQUEST_HISTORY), :0, :1, :2, :3, :4, SYSDATE)",
+          [reqSlNo, 'P', 'Deposit Enquiry Reported to Admin', remarks, custId],
+          null,
+          0
+        );
+      }
+      return res.send({
+        suc: 1,
+        msg: 'Your deposit enquiry has been submitted and reported to the Bank Admin successfully!',
+        enquiry_no: enqNo,
+      });
+    }
+    return res.send({ suc: 0, msg: resDt.msg || 'Failed to save deposit enquiry.' });
+  } catch (err) {
+    console.error("deposit_enquiry/submit error:", err);
+    return res.send({ suc: 0, msg: err.message || 'Server error' });
+  }
+});
+
+appApiRouter.post('/deposit_enquiry/my_enquiries', async (req, res) => {
+  try {
+    const custId = escSql(req.body.cust_id);
+    if (!custId) {
+      return res.send({ suc: 1, msg: [] });
+    }
+    const qRes = await F_Select(
+      db_id,
+      "a.SL_NO, TO_CHAR(a.REQ_DT,'YYYY-MM-DD HH24:MI') ENQUIRY_DT, a.REQ_CUST_ID, a.ACC_TYPE_ID, a.ACC_TYPE_NAME, NVL(a.UPDATE_FLAG,'P') UPDATE_FLAG, a.REMARKS, a.SR_NO, a.BRANCH_CODE, a.BRANCH_NAME, a.ESCALATED_TO, a.REQ_DETAILS, b.FIRST_NAME, b.PHONE, b.EMAIL",
+      "TD_REQUEST a LEFT JOIN MM_CUSTOMER b ON a.REQ_CUST_ID = b.CUST_CD",
+      `a.REQ_CUST_ID = '${custId}' AND a.REQ_FLAG = 'NEW_DEP'`,
+      "ORDER BY a.SL_NO DESC",
+      1
+    );
+
+    if (qRes.suc <= 0 || !Array.isArray(qRes.msg)) {
+      return res.send({ suc: 1, msg: [] });
+    }
+
+    const mapped = [];
+    for (const row of qRes.msg) {
+      const det = parseReqDetails(row.REQ_DETAILS);
+      const actions = await fetchEnquiryActions(row.SL_NO);
+      mapped.push({
+        enquiry_id: row.SL_NO,
+        enquiry_no: row.SR_NO || `ENQ-${row.SL_NO}`,
+        enquiry_dt: row.ENQUIRY_DT || '',
+        cust_id: row.REQ_CUST_ID || custId,
+        cust_name: det.cust_name || row.FIRST_NAME || '',
+        phone_no: det.phone_no || row.PHONE || '',
+        email: det.email || row.EMAIL || '',
+        prod_code: det.prod_code || row.ACC_TYPE_ID || 'FD',
+        prod_name: det.prod_name || row.ACC_TYPE_NAME || 'Deposit Scheme',
+        proposed_amount: det.proposed_amount || 0,
+        tenure_months: det.tenure_months || 12,
+        category_type: det.category_type || 'GENERAL',
+        applied_rate: det.applied_rate || 0,
+        est_maturity_amt: det.est_maturity_amt || 0,
+        branch_code: row.BRANCH_CODE || '101',
+        branch_name: row.BRANCH_NAME || 'Main Branch, Puri',
+        preferred_mode: det.preferred_mode || 'BRANCH_VISIT',
+        appointment_dt: det.appointment_dt || null,
+        appointment_slot: det.appointment_slot || null,
+        remarks: row.REMARKS || '',
+        status: mapRequestStatusToEnquiryStatus(row.UPDATE_FLAG),
+        assigned_to_name: row.ESCALATED_TO || null,
+        last_action_dt: actions.length > 0 ? actions[actions.length - 1].action_dt : (row.ENQUIRY_DT || ''),
+        actions,
+      });
+    }
+    return res.send({ suc: 1, msg: mapped });
+  } catch (err) {
+    console.error("deposit_enquiry/my_enquiries error:", err);
+    return res.send({ suc: 0, msg: err.message || 'Server error' });
+  }
+});
+
+appApiRouter.post('/deposit_enquiry/assigned_to_me', async (req, res) => {
+  return res.send({ suc: 1, msg: [] });
+});
+
+appApiRouter.post('/deposit_enquiry/record_action', async (req, res) => {
+  try {
+    const data = req.body || {};
+    const slNo = parseInt(data.enquiry_id, 10);
+    if (!slNo) return res.send({ suc: 0, msg: 'Invalid enquiry_id' });
+    const flag = mapEnquiryStatusToRequestFlag(data.new_status) || 'W';
+    const actionBy = (data.action_by_id || data.action_by_name || 'STAFF').toString().slice(0, 48);
+    await Api_Insert(
+      db_id,
+      "TD_REQUEST_HISTORY",
+      "HIST_ID, REQ_SL_NO, STATUS, STATUS_DESC, REMARKS, ACTION_BY, ACTION_AT",
+      "((SELECT Nvl(MAX(HIST_ID),0)+1 FROM TD_REQUEST_HISTORY), :0, :1, :2, :3, :4, SYSDATE)",
+      [slNo, flag, (data.action_title || 'Action Update').toString().slice(0, 95), (data.remarks || '').toString().slice(0, 480), actionBy],
+      null,
+      0
+    );
+    return res.send({ suc: 1, msg: 'Action recorded' });
+  } catch (err) {
+    return res.send({ suc: 0, msg: err.message || 'Server error' });
+  }
+});
+
+// --- LOAN ENQUIRY ROUTES ---
+appApiRouter.post('/loan_enquiry/check_role', async (req, res) => {
+  const result = await checkStaffOrAgentRole(req.body.cust_id, req.body.cust_type);
+  res.send(result);
+});
+
+appApiRouter.post('/loan_enquiry/submit', async (req, res) => {
+  try {
+    const data = req.body || {};
+    const custId = escSql(data.cust_id);
+    if (!custId) {
+      return res.send({ suc: 0, msg: 'Customer ID is required.' });
+    }
+
+    const now = new Date();
+    const enqNo = `LN-ENQ-${dateFormat(now, "yyyymmdd")}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const reqDt = dateFormat(now, "dd-mmm-yy");
+    const loanCode = (data.loan_code || 'PERSONAL').toString().trim();
+    const loanName = (data.loan_name || 'Loan Scheme').toString().trim();
+    const branchCode = (data.branch_code || '101').toString().trim();
+    const branchName = (data.branch_name || 'Main Branch, Puri').toString().trim();
+    const remarks = (data.remarks || `Loan enquiry for ${loanName}`).toString().trim().slice(0, 480);
+
+    const detailsObj = {
+      cust_name: data.cust_name || '',
+      phone_no: data.phone_no || '',
+      email: data.email || '',
+      loan_code: loanCode,
+      loan_name: loanName,
+      request_type: data.request_type || 'EXPRESSION_OF_INTEREST',
+      requested_amount: Number(data.requested_amount || 0),
+      tenure_months: parseInt(data.tenure_months || 12, 10),
+      employment_type: data.employment_type || 'SALARIED',
+      monthly_income: Number(data.monthly_income || 0),
+      existing_emi: Number(data.existing_emi || 0),
+      indicative_rate: Number(data.indicative_rate || 0),
+      est_monthly_emi: Number(data.est_monthly_emi || 0),
+      preferred_mode: data.preferred_mode || 'BRANCH_VISIT',
+      appointment_dt: data.appointment_dt || null,
+      appointment_slot: data.appointment_slot || null,
+      has_guarantor: data.has_guarantor || 'Y',
+    };
+
+    const fields = "SL_NO, REQ_DT, REQ_CUST_ID, ACC_TYPE_ID, ACC_TYPE_NAME, ACC_NO, REQ_FLAG, UPDATE_FLAG, REMARKS, SR_NO, REQ_TYPE_NAME, BRANCH_CODE, BRANCH_NAME, REQ_DETAILS";
+    const fieldIndex = "((SELECT Nvl(MAX(SL_NO),0)+1 FROM TD_REQUEST), :0, :1, :2, :3, :4, :5, :6, :7, :8, :9, :10, :11, :12)";
+    const values = [
+      reqDt,
+      custId,
+      loanCode,
+      loanName,
+      '',
+      'LOAN_REQ',
+      'P',
+      remarks,
+      enqNo,
+      `Loan Enquiry - ${loanCode}`,
+      branchCode,
+      branchName,
+      JSON.stringify(detailsObj).slice(0, 3900),
+    ];
+
+    const resDt = await Api_Insert(db_id, "TD_REQUEST", fields, fieldIndex, values, null, 0);
+    if (resDt.suc > 0) {
+      const slRes = await F_Select(db_id, "SL_NO", "TD_REQUEST", `SR_NO = '${escSql(enqNo)}'`, null, 0);
+      const reqSlNo = slRes.suc > 0 && slRes.msg ? slRes.msg.SL_NO : null;
+      if (reqSlNo) {
+        await Api_Insert(
+          db_id,
+          "TD_REQUEST_HISTORY",
+          "HIST_ID, REQ_SL_NO, STATUS, STATUS_DESC, REMARKS, ACTION_BY, ACTION_AT",
+          "((SELECT Nvl(MAX(HIST_ID),0)+1 FROM TD_REQUEST_HISTORY), :0, :1, :2, :3, :4, SYSDATE)",
+          [reqSlNo, 'P', 'Loan Enquiry Reported to Admin', remarks, custId],
+          null,
+          0
+        );
+      }
+      return res.send({
+        suc: 1,
+        msg: 'Your loan enquiry has been reported to the Bank Admin successfully!',
+        enquiry_no: enqNo,
+        enquiry_id: reqSlNo || Date.now(),
+      });
+    }
+    return res.send({ suc: 0, msg: resDt.msg || 'Failed to save loan enquiry.' });
+  } catch (err) {
+    console.error("loan_enquiry/submit error:", err);
+    return res.send({ suc: 0, msg: err.message || 'Server error' });
+  }
+});
+
+appApiRouter.post('/loan_enquiry/my_enquiries', async (req, res) => {
+  try {
+    const custId = escSql(req.body.cust_id);
+    if (!custId) {
+      return res.send({ suc: 1, msg: [] });
+    }
+    const qRes = await F_Select(
+      db_id,
+      "a.SL_NO, TO_CHAR(a.REQ_DT,'YYYY-MM-DD HH24:MI') ENQUIRY_DT, a.REQ_CUST_ID, a.ACC_TYPE_ID, a.ACC_TYPE_NAME, NVL(a.UPDATE_FLAG,'P') UPDATE_FLAG, a.REMARKS, a.SR_NO, a.BRANCH_CODE, a.BRANCH_NAME, a.ESCALATED_TO, a.REQ_DETAILS, b.FIRST_NAME, b.PHONE, b.EMAIL",
+      "TD_REQUEST a LEFT JOIN MM_CUSTOMER b ON a.REQ_CUST_ID = b.CUST_CD",
+      `a.REQ_CUST_ID = '${custId}' AND a.REQ_FLAG = 'LOAN_REQ'`,
+      "ORDER BY a.SL_NO DESC",
+      1
+    );
+
+    if (qRes.suc <= 0 || !Array.isArray(qRes.msg)) {
+      return res.send({ suc: 1, msg: [] });
+    }
+
+    const mapped = [];
+    for (const row of qRes.msg) {
+      const det = parseReqDetails(row.REQ_DETAILS);
+      const actions = await fetchEnquiryActions(row.SL_NO);
+      mapped.push({
+        enquiry_id: row.SL_NO,
+        enquiry_no: row.SR_NO || `LN-ENQ-${row.SL_NO}`,
+        enquiry_dt: row.ENQUIRY_DT || '',
+        cust_id: row.REQ_CUST_ID || custId,
+        cust_name: det.cust_name || row.FIRST_NAME || '',
+        phone_no: det.phone_no || row.PHONE || '',
+        email: det.email || row.EMAIL || '',
+        loan_code: det.loan_code || row.ACC_TYPE_ID || 'PERSONAL',
+        loan_name: det.loan_name || row.ACC_TYPE_NAME || 'Loan Scheme',
+        request_type: det.request_type || 'EXPRESSION_OF_INTEREST',
+        requested_amount: det.requested_amount || 0,
+        tenure_months: det.tenure_months || 12,
+        employment_type: det.employment_type || 'SALARIED',
+        monthly_income: det.monthly_income || 0,
+        existing_emi: det.existing_emi || 0,
+        indicative_rate: det.indicative_rate || 0,
+        est_monthly_emi: det.est_monthly_emi || 0,
+        branch_code: row.BRANCH_CODE || '101',
+        branch_name: row.BRANCH_NAME || 'Main Branch, Puri',
+        preferred_mode: det.preferred_mode || 'BRANCH_VISIT',
+        appointment_dt: det.appointment_dt || null,
+        appointment_slot: det.appointment_slot || null,
+        has_guarantor: det.has_guarantor || 'Y',
+        remarks: row.REMARKS || '',
+        status: mapRequestStatusToEnquiryStatus(row.UPDATE_FLAG),
+        physical_stage: 'APP_RECEIVED',
+        assigned_to_name: row.ESCALATED_TO || null,
+        last_action_dt: actions.length > 0 ? actions[actions.length - 1].action_dt : (row.ENQUIRY_DT || ''),
+        actions,
+      });
+    }
+    return res.send({ suc: 1, msg: mapped });
+  } catch (err) {
+    console.error("loan_enquiry/my_enquiries error:", err);
+    return res.send({ suc: 0, msg: err.message || 'Server error' });
+  }
+});
+
+appApiRouter.post('/loan_enquiry/track_physical_application', async (req, res) => {
+  try {
+    const q = escSql((req.body.search_query || '').toString().toUpperCase());
+    if (!q) return res.send({ suc: 1, msg: [] });
+    const qRes = await F_Select(
+      db_id,
+      "a.SL_NO, TO_CHAR(a.REQ_DT,'YYYY-MM-DD HH24:MI') ENQUIRY_DT, a.REQ_CUST_ID, a.ACC_TYPE_ID, a.ACC_TYPE_NAME, NVL(a.UPDATE_FLAG,'P') UPDATE_FLAG, a.REMARKS, a.SR_NO, a.BRANCH_CODE, a.BRANCH_NAME, a.REQ_DETAILS, b.FIRST_NAME, b.PHONE, b.EMAIL",
+      "TD_REQUEST a LEFT JOIN MM_CUSTOMER b ON a.REQ_CUST_ID = b.CUST_CD",
+      `a.REQ_FLAG = 'LOAN_REQ' AND (UPPER(a.SR_NO) LIKE '%${q}%' OR UPPER(b.PHONE) LIKE '%${q}%')`,
+      "ORDER BY a.SL_NO DESC",
+      1
+    );
+    if (qRes.suc <= 0 || !Array.isArray(qRes.msg)) return res.send({ suc: 1, msg: [] });
+    const mapped = qRes.msg.map((row) => {
+      const det = parseReqDetails(row.REQ_DETAILS);
+      return {
+        enquiry_id: row.SL_NO,
+        enquiry_no: row.SR_NO || `LN-ENQ-${row.SL_NO}`,
+        enquiry_dt: row.ENQUIRY_DT || '',
+        cust_id: row.REQ_CUST_ID || '',
+        cust_name: det.cust_name || row.FIRST_NAME || '',
+        phone_no: det.phone_no || row.PHONE || '',
+        email: det.email || row.EMAIL || '',
+        loan_code: det.loan_code || row.ACC_TYPE_ID || 'PERSONAL',
+        loan_name: det.loan_name || row.ACC_TYPE_NAME || 'Loan Scheme',
+        request_type: det.request_type || 'EXPRESSION_OF_INTEREST',
+        requested_amount: det.requested_amount || 0,
+        tenure_months: det.tenure_months || 12,
+        branch_code: row.BRANCH_CODE || '101',
+        branch_name: row.BRANCH_NAME || 'Main Branch, Puri',
+        remarks: row.REMARKS || '',
+        status: mapRequestStatusToEnquiryStatus(row.UPDATE_FLAG),
+        physical_stage: 'APP_RECEIVED',
+      };
+    });
+    return res.send({ suc: 1, msg: mapped });
+  } catch (err) {
+    return res.send({ suc: 0, msg: err.message || 'Server error' });
+  }
+});
+
+appApiRouter.post('/loan_enquiry/assigned_to_me', async (req, res) => {
+  return res.send({ suc: 1, msg: [] });
+});
+
+appApiRouter.post('/loan_enquiry/record_action', async (req, res) => {
+  try {
+    const data = req.body || {};
+    const slNo = parseInt(data.enquiry_id, 10);
+    if (!slNo) return res.send({ suc: 0, msg: 'Invalid enquiry_id' });
+    const flag = mapEnquiryStatusToRequestFlag(data.new_status) || 'W';
+    const actionBy = (data.action_by_id || data.action_by_name || 'STAFF').toString().slice(0, 48);
+    await Api_Insert(
+      db_id,
+      "TD_REQUEST_HISTORY",
+      "HIST_ID, REQ_SL_NO, STATUS, STATUS_DESC, REMARKS, ACTION_BY, ACTION_AT",
+      "((SELECT Nvl(MAX(HIST_ID),0)+1 FROM TD_REQUEST_HISTORY), :0, :1, :2, :3, :4, SYSDATE)",
+      [slNo, flag, (data.action_title || 'Action Update').toString().slice(0, 95), (data.remarks || '').toString().slice(0, 480), actionBy],
+      null,
+      0
+    );
+    return res.send({ suc: 1, msg: 'Action recorded' });
+  } catch (err) {
+    return res.send({ suc: 0, msg: err.message || 'Server error' });
+  }
+});
+
+appApiRouter.post('/loan_enquiry/get_timeline', async (req, res) => {
+  const slNo = parseInt(req.body.enquiry_id, 10);
+  if (!slNo) return res.send({ suc: 1, actions: [] });
+  const actions = await fetchEnquiryActions(slNo);
+  return res.send({ suc: 1, actions });
 });
 
 module.exports = {

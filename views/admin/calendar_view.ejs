@@ -62,14 +62,21 @@
                     { %>
                     <tr>
                       <td><%= i %></td>
-                      <td><%= dateFormat(dt.CAL_DT, "dd/mm/yyyy") %></td>
-                      <td><%= dt.CAL_EVENT %></td>
+                      <td><%= dt.CAL_DT ? dateFormat(dt.CAL_DT, "dd/mm/yyyy") : '-' %></td>
+                      <td><%= dt.CAL_EVENT || '' %></td>
                       <td>
                         <a
-                          href="calendar_edit?id=<%= dt.SL_NO %>"
-                          class="btn btn-primary"
+                          href="/admin/calendar_edit?id=<%= dt.SL_NO %>"
+                          class="btn btn-sm btn-primary"
                         >
                           Edit
+                        </a>
+                        <a
+                          href="/admin/calendar_delete?id=<%= dt.SL_NO %>"
+                          class="btn btn-sm btn-danger ml-1"
+                          onclick="return confirm('Delete this calendar event?');"
+                        >
+                          Delete
                         </a>
                       </td>
                     </tr>

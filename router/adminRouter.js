@@ -93,10 +93,10 @@ adminRouter.post("/login", async (req, res) => {
 const getCalList = (id) => {
   return new Promise(async (resolve, reject) => {
     var pax_id = db_id,
-      fields = "sl_no, '' event_name, cal_dt event_dt, CAL_EVENT description",
+      fields = "SL_NO, CAL_DT, CAL_EVENT",
       table_name = "td_calendar",
-      where = id > 0 ? `sl_no =${id}` : "",
-      order = null,
+      where = id > 0 ? `sl_no = ${parseInt(id, 10)}` : "",
+      order = id > 0 ? null : "ORDER BY CAL_DT DESC, SL_NO DESC",
       flag = id > 0 ? 0 : 1;
     var resDt = await F_Select(pax_id, fields, table_name, where, order, flag);
     resolve(resDt);
@@ -134,13 +134,21 @@ adminRouter.get('/calendar_edit', async (req, res) => {
 adminRouter.post('/calendar_edit', async (req, res) => {
   var data = req.body;
   var datetime = dateFormat(new Date(), "yyyy-mm-dd HH:MM:ss"),
-    user = req.session.user.USER_NAME,
-    id = data.sl_no;
+    user = (req.session && req.session.user && req.session.user.USER_NAME) ? req.session.user.USER_NAME : 'ADMIN',
+    id = parseInt(data.sl_no, 10) || 0;
+  var calEvent = (data.cal_event || '').toString().trim();
+  if (!data.cal_dt || !calEvent) {
+    req.session.message = {
+      type: "danger",
+      message: "Please enter both Date and Event description.",
+    };
+    return res.redirect("/admin/calendar_edit?id=" + id);
+  }
   var pax_id = db_id,
     table_name = "TD_CALENDAR",
     fields = id > 0 ? "CAL_DT = :0, CAL_EVENT = :1, MODIFIED_BY = :2, MODIFIED_DT = :3" : "SL_NO, CAL_DT, CAL_EVENT, CREATED_BY, CREATED_DT",
     fieldIndex = id > 0 ? null : "((SELECT Nvl(MAX(SL_NO),0)+1 FROM TD_CALENDAR), :0, :1, :2, :3)",
-    values = id > 0 ? [dateFormat(data.cal_dt, "dd-mmm-yy"), data.cal_event, user, dateFormat(datetime, "dd-mmm-yy")] : [dateFormat(data.cal_dt, "dd-mmm-yy"), data.cal_event, user, dateFormat(datetime, "dd-mmm-yy")],
+    values = [dateFormat(data.cal_dt, "dd-mmm-yy"), calEvent, user, dateFormat(datetime, "dd-mmm-yy")],
     where = id > 0 ? `SL_NO = ${id}` : null,
     flag = id > 0 ? 1 : 0;
   var resDt = await Api_Insert(

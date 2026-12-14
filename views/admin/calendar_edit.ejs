@@ -52,7 +52,8 @@
                       class="form-control"
                       id="cal_dt"
                       name="cal_dt"
-                      value="<%= cal_data ? dateFormat(cal_data.CAL_DT, 'yyyy-mm-dd') : '' %>"
+                      required
+                      value="<%= (cal_data && cal_data.CAL_DT) ? dateFormat(cal_data.CAL_DT, 'yyyy-mm-dd') : '' %>"
                     />
                   </div>
                 </div>
@@ -69,10 +70,10 @@
                       name="cal_event"
                       id="cal_event"
                       class="form-control"
+                      rows="3"
+                      required
                       aria-label="With textarea"
-                    >
-<%= cal_data ? cal_data.CAL_EVENT : '' %></textarea
-                    >
+                    ><%= (cal_data && cal_data.CAL_EVENT) ? cal_data.CAL_EVENT : '' %></textarea>
                   </div>
                 </div>
               </div>
