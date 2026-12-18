@@ -1,0 +1,142 @@
+<%- include('../template/header'); %>
+<style>
+  .cp-wrap { max-width: 980px; margin: 0 auto; }
+  .cp-card { border: 0; border-radius: 16px; overflow: hidden; box-shadow: 0 8px 30px rgba(30,45,70,.10); }
+  .cp-side { background: linear-gradient(160deg, #3d62a6 0%, #5b86d6 100%); color: #fff; padding: 36px 30px; height: 100%; }
+  .cp-side .cp-lock { width: 72px; height: 72px; border-radius: 50%; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-size: 30px; margin-bottom: 20px; }
+  .cp-side h3 { font-weight: 700; margin-bottom: 8px; }
+  .cp-side p { opacity: .85; font-size: 14px; }
+  .cp-side ul { list-style: none; padding: 0; margin: 24px 0 0; }
+  .cp-side li { display: flex; align-items: center; margin-bottom: 12px; font-size: 14px; opacity: .55; transition: opacity .2s; }
+  .cp-side li i { width: 22px; }
+  .cp-side li.ok { opacity: 1; }
+  .cp-form { padding: 36px 40px; background: #fff; }
+  .cp-form h4 { font-weight: 700; color: #26323f; margin-bottom: 4px; }
+  .cp-form .cp-sub { color: #8a94a0; margin-bottom: 24px; font-size: 14px; }
+  .cp-form label { font-size: 13px; font-weight: 600; color: #4b5563; margin-bottom: 6px; }
+  .cp-input { position: relative; }
+  .cp-input .cp-ic { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #9aa5b1; }
+  .cp-input .form-control { height: 46px; padding-left: 42px; padding-right: 44px; border-radius: 10px; border: 1px solid #d6dde6; }
+  .cp-input .form-control:focus { border-color: #3d62a6; box-shadow: 0 0 0 3px rgba(61,98,166,.15); }
+  .cp-input .cp-eye { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: #9aa5b1; padding: 6px 10px; cursor: pointer; }
+  .cp-input .cp-eye:hover { color: #3d62a6; }
+  .cp-meter { height: 6px; border-radius: 6px; background: #e9edf2; margin-top: 8px; overflow: hidden; }
+  .cp-meter span { display: block; height: 100%; width: 0; border-radius: 6px; transition: width .25s, background .25s; }
+  .cp-hint { font-size: 12px; margin-top: 4px; min-height: 18px; color: #8a94a0; }
+  .cp-actions { margin-top: 26px; display: flex; align-items: center; }
+  .cp-actions .btn-primary { background: linear-gradient(135deg, #3d62a6, #5b86d6); border: 0; border-radius: 10px; padding: 11px 26px; font-weight: 600; box-shadow: 0 4px 12px rgba(61,98,166,.35); }
+  .cp-actions .btn-primary:disabled { opacity: .55; box-shadow: none; }
+  .cp-actions a.cp-cancel { display: inline-block; padding: 10px 24px; border-radius: 10px; border: 1px solid #c5cdd8; background: #fff; color: #4b5563 !important; font-weight: 600; text-decoration: none; }
+  .cp-actions a.cp-cancel:hover { background: #f1f4f8; border-color: #9aa5b1; }
+  @media (max-width: 767px) { .cp-form { padding: 26px 22px; } .cp-side { padding: 26px 22px; } }
+</style>
+
+<div class="content-wrapper">
+  <section class="content-header">
+    <div class="container-fluid"><h1><%= heading %></h1></div>
+  </section>
+  <section class="content">
+    <div class="container-fluid">
+      <div class="cp-wrap">
+        <% if(message){ %>
+        <div class="alert alert-<%= message.type; %> alert-dismissible fade show" role="alert">
+          <strong><%= message.message; %></strong>
+          <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+        </div>
+        <% } %>
+        <div class="card cp-card">
+          <div class="row no-gutters">
+            <div class="col-md-5">
+              <div class="cp-side">
+                <div class="cp-lock"><i class="fas fa-shield-alt"></i></div>
+                <h3>Keep your account secure</h3>
+                <p>Choose a strong password that you don't use anywhere else.</p>
+                <ul>
+                  <li id="r_len"><i class="far fa-circle"></i> At least 6 characters</li>
+                  <li id="r_mix"><i class="far fa-circle"></i> Mix of letters and numbers</li>
+                  <li id="r_sym"><i class="far fa-circle"></i> A symbol or capital letter</li>
+                  <li id="r_match"><i class="far fa-circle"></i> Both entries match</li>
+                </ul>
+              </div>
+            </div>
+            <div class="col-md-7">
+              <div class="cp-form">
+                <h4>Change Password</h4>
+                <div class="cp-sub">Enter your current password, then choose a new one.</div>
+                <form action="/admin/change_pass" method="post" autocomplete="off" id="cpForm">
+                  <div class="form-group">
+                    <label for="current_password">Current Password</label>
+                    <div class="cp-input">
+                      <i class="fas fa-key cp-ic"></i>
+                      <input type="password" class="form-control" id="current_password" name="current_password" required autocomplete="current-password" />
+                      <button type="button" class="cp-eye" tabindex="-1" aria-label="Show password"><i class="far fa-eye"></i></button>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label for="new_password">New Password</label>
+                    <div class="cp-input">
+                      <i class="fas fa-lock cp-ic"></i>
+                      <input type="password" class="form-control" id="new_password" name="new_password" minlength="6" required autocomplete="new-password" />
+                      <button type="button" class="cp-eye" tabindex="-1" aria-label="Show password"><i class="far fa-eye"></i></button>
+                    </div>
+                    <div class="cp-meter"><span id="meterBar"></span></div>
+                    <div class="cp-hint" id="meterTxt">&nbsp;</div>
+                  </div>
+                  <div class="form-group mb-0">
+                    <label for="confirm_password">Confirm New Password</label>
+                    <div class="cp-input">
+                      <i class="fas fa-check-circle cp-ic"></i>
+                      <input type="password" class="form-control" id="confirm_password" name="confirm_password" minlength="6" required autocomplete="new-password" />
+                      <button type="button" class="cp-eye" tabindex="-1" aria-label="Show password"><i class="far fa-eye"></i></button>
+                    </div>
+                    <div class="cp-hint" id="matchTxt">&nbsp;</div>
+                  </div>
+                  <div class="cp-actions">
+                    <button type="submit" class="btn btn-primary" id="cpSubmit" disabled><i class="fas fa-save mr-2"></i>Update Password</button>
+                    <a href="/admin/profile" class="cp-cancel ml-3">Cancel</a>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<%- include('../template/footer'); %>
+<script>
+  $(function () {
+    $('.cp-eye').on('click', function () {
+      var inp = $(this).siblings('input');
+      var show = inp.attr('type') === 'password';
+      inp.attr('type', show ? 'text' : 'password');
+      $(this).find('i').toggleClass('fa-eye', !show).toggleClass('fa-eye-slash', show);
+    });
+
+    function mark(id, ok) {
+      $('#' + id).toggleClass('ok', ok).find('i').attr('class', ok ? 'fas fa-check-circle' : 'far fa-circle');
+    }
+    function check() {
+      var p = $('#new_password').val(), c = $('#confirm_password').val(), cur = $('#current_password').val();
+      var len = p.length >= 6, mix = /[A-Za-z]/.test(p) && /\d/.test(p), sym = /[^A-Za-z0-9]/.test(p) || (/[A-Z]/.test(p) && /[a-z]/.test(p));
+      var match = p.length > 0 && p === c;
+      mark('r_len', len); mark('r_mix', mix); mark('r_sym', sym); mark('r_match', match);
+
+      var score = (len ? 1 : 0) + (mix ? 1 : 0) + (sym ? 1 : 0) + (p.length >= 10 ? 1 : 0);
+      var lv = [['0%', '#e9edf2', ''], ['25%', '#dc3545', 'Weak'], ['50%', '#fd7e14', 'Fair'], ['75%', '#ffc107', 'Good'], ['100%', '#28a745', 'Strong']][p ? Math.max(1, score) : 0];
+      $('#meterBar').css({ width: lv[0], background: lv[1] });
+      $('#meterTxt').text(lv[2] ? 'Password strength: ' + lv[2] : ' ').css('color', lv[1]);
+
+      var sameAsOld = p && cur && p === cur;
+      if (!c) $('#matchTxt').html('&nbsp;');
+      else if (!match) $('#matchTxt').text('Passwords do not match').css('color', '#dc3545');
+      else $('#matchTxt').text('Passwords match').css('color', '#28a745');
+      if (sameAsOld) $('#meterTxt').text('New password must differ from the current one').css('color', '#dc3545');
+
+      $('#cpSubmit').prop('disabled', !(len && match && cur && !sameAsOld));
+    }
+    $('#current_password, #new_password, #confirm_password').on('input', check);
+    check();
+  });
+</script>

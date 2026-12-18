@@ -1,55 +1,84 @@
+<%
+  var _acc = (typeof access !== "undefined") ? access : null;
+  var _usr = (typeof sessionUser !== "undefined") ? sessionUser : null;
+  var _isBranch = !!(_acc && _acc.userType == "B");
+  var _title = _isBranch ? ("PURDCS - " + (_acc.branchName || _acc.branchCode) + " BRANCH").toUpperCase() : "PURDCS ADMIN";
+  var _sub = _isBranch ? "Branch Portal" : "Administration Portal";
+  var _role = _isBranch ? "Branch User" : "Administrator";
+  var _name = (_usr && (_usr.USER_NAME || _usr.USER_CD)) || "Admin";
+  var _uid = (_usr && _usr.USER_CD) || "";
+  var _initials = _name.trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0); }).join("").toUpperCase() || "A";
+%>
 <body class="hold-transition sidebar-mini layout-fixed">
+<style>
+  .tb-brand { display: flex; align-items: center; margin-left: .5rem; }
+  .tb-brand .tb-icon { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #3d62a6, #5b86d6); color: #fff; font-size: 16px; margin-right: 10px; box-shadow: 0 2px 6px rgba(61,98,166,.35); }
+  .tb-brand .tb-title { font-size: 15px; font-weight: 700; color: #26323f; letter-spacing: .4px; line-height: 1.1; }
+  .tb-brand .tb-sub { font-size: 11px; color: #8a94a0; text-transform: uppercase; letter-spacing: .8px; }
+  .navbarCustome { box-shadow: 0 2px 8px rgba(30,45,70,.06); border-bottom: 2px solid #3d62a6 !important; }
+
+  .tb-user { display: flex; align-items: center; cursor: pointer; padding: 4px 10px 4px 4px; border-radius: 40px; transition: background .15s; text-decoration: none !important; }
+  .tb-user:hover, .show > .tb-user { background: #eef2f9; }
+  .tb-avatar { width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; color: #fff;
+    background: linear-gradient(135deg, #3d62a6 0%, #6a8fe0 100%); box-shadow: 0 0 0 2px #fff, 0 0 0 3px #c9d6ee; position: relative; font-size: 14px; }
+  .tb-avatar .tb-dot { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; background: #28a745; border: 2px solid #fff; border-radius: 50%; }
+  .tb-user .tb-meta { margin: 0 8px 0 10px; line-height: 1.15; text-align: left; }
+  .tb-user .tb-name { font-size: 14px; font-weight: 600; color: #26323f; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tb-user .tb-role { font-size: 11px; color: #8a94a0; }
+  .tb-user .tb-caret { font-size: 11px; color: #8a94a0; }
+
+  .tb-menu { min-width: 270px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 30px rgba(30,45,70,.18); margin-top: 8px; }
+  .tb-menu .tb-head { background: linear-gradient(135deg, #3d62a6, #5b86d6); color: #fff; text-align: center; padding: 18px 14px 14px; }
+  .tb-menu .tb-head .tb-avatar { width: 56px; height: 56px; font-size: 20px; margin: 0 auto 8px; background: rgba(255,255,255,.2); box-shadow: 0 0 0 3px rgba(255,255,255,.55); }
+  .tb-menu .tb-head .tb-hname { font-weight: 700; font-size: 15px; }
+  .tb-menu .tb-head .tb-hid { font-size: 12px; opacity: .85; }
+  .tb-menu .tb-head .badge { background: rgba(255,255,255,.22); color: #fff; font-weight: 500; margin-top: 6px; padding: 4px 10px; }
+  .tb-menu .dropdown-item { padding: .65rem 1.2rem; font-size: 14px; color: #364051; }
+  .tb-menu .dropdown-item i { width: 22px; color: #3d62a6; }
+  .tb-menu .dropdown-item:hover { background: #eef2f9; }
+  .tb-menu .dropdown-item.tb-out, .tb-menu .dropdown-item.tb-out i { color: #dc3545; }
+  .tb-menu .dropdown-item.tb-out:hover { background: #fdeceb; }
+  @media (max-width: 767px) { .tb-brand .tb-sub, .tb-user .tb-meta { display: none; } .tb-brand .tb-title { font-size: 12px; } }
+</style>
   <div class="wrapper">
     <!-- Navbar -->
-    <nav
-      class="main-header navbar navbar-expand text-sm navbar-dark navbar-danger navbarCustome"
-    >
+    <nav class="main-header navbar navbar-expand text-sm navbar-dark navbar-danger navbarCustome">
       <!-- Left navbar links -->
-      <ul class="navbar-nav">
+      <ul class="navbar-nav align-items-center">
         <li class="nav-item d-none d-sm-inline-block">
-          <a href="/" class="nav-link"
-            ><i class="fa fa-home" aria-hidden="true"></i
-          ></a>
+          <a href="/admin/dashboard" class="nav-link" title="Dashboard"><i class="fa fa-home" aria-hidden="true"></i></a>
         </li>
-        <li class="bankName">
-          <!-- IndusInd Bank Retail -->
-          PURDCS ADMIN
+        <li class="tb-brand">
+          <span class="tb-icon"><i class="fas <%= _isBranch ? 'fa-building' : 'fa-landmark' %>"></i></span>
+          <span>
+            <div class="tb-title"><%= _title %></div>
+            <div class="tb-sub"><%= _sub %></div>
+          </span>
         </li>
       </ul>
 
-      <ul class="topMenuRight">
-        <li class="userDrop dropdown open active">
-          <span class="nav-profile-name"> Admin </span>
-          <a
-            class=""
-            id="activId"
-            data-toggle="dropdown"
-            aria-haspopup="true"
-            role="button"
-            aria-expanded="false"
-          >
-            <img
-              src="<%= '/dist/img/user2-160x160.jpg'; %>"
-              alt="profile"
-              class="thumImg"
-            />
+      <ul class="navbar-nav ml-auto align-items-center">
+        <li class="nav-item dropdown">
+          <a class="tb-user" id="userMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" role="button">
+            <span class="tb-avatar"><%= _initials %><span class="tb-dot"></span></span>
+            <span class="tb-meta">
+              <div class="tb-name"><%= _name %></div>
+              <div class="tb-role"><%= _role %></div>
+            </span>
+            <i class="fas fa-chevron-down tb-caret"></i>
           </a>
-          <div
-            class="dropdown-menu dropdown-menu-lg"
-            aria-labelledby="navbarDropdown"
-          >
-            <a href="/profile" class="dropdown-item">
-              <i class="fa fa-user-circle" aria-hidden="true"></i>
-              Profile</a
-            >
-            <a href="/change_pass" class="dropdown-item">
-              <i class="fa fa-unlock-alt" aria-hidden="true"></i>
-              Change Password</a
-            >
-            <a href="/change_pin" class="dropdown-item">
-              <i class="fa fa-key" aria-hidden="true"></i>
-              Reset PIN</a
-            >
+          <div class="dropdown-menu dropdown-menu-right tb-menu" aria-labelledby="userMenu">
+            <div class="tb-head">
+              <div class="tb-avatar"><%= _initials %></div>
+              <div class="tb-hname"><%= _name %></div>
+              <div class="tb-hid"><%= _uid %></div>
+              <span class="badge badge-pill"><%= _role %></span>
+            </div>
+            <a href="/admin/profile" class="dropdown-item"><i class="fa fa-user-circle"></i> My Profile</a>
+            <a href="/admin/change_pass" class="dropdown-item"><i class="fa fa-unlock-alt"></i> Change Password</a>
+            <div class="dropdown-divider m-0"></div>
+            <a href="/admin/logout" class="dropdown-item tb-out"><i class="fas fa-sign-out-alt"></i> Sign Out</a>
           </div>
         </li>
       </ul>

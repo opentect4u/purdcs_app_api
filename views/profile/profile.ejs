@@ -1,0 +1,61 @@
+<%- include('../template/header'); %>
+<div class="content-wrapper">
+  <section class="content-header">
+    <div class="container-fluid"><h1><%= heading %></h1></div>
+  </section>
+  <section class="content">
+    <div class="container-fluid">
+      <% if(message){ %>
+      <div class="alert alert-<%= message.type; %> alert-dismissible fade show" role="alert">
+        <strong><%= message.message; %></strong>
+        <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      </div>
+      <% } %>
+      <% var isB = (typeof access !== "undefined" && access && access.userType == "B");
+         var nm = profile.USER_NAME || profile.USER_CD;
+         var ini = nm.trim().split(/\s+/).slice(0,2).map(function(w){return w.charAt(0);}).join('').toUpperCase(); %>
+      <div class="row">
+        <div class="col-md-4">
+          <div class="card card-primary card-outline">
+            <div class="card-body text-center">
+              <div class="tb-avatar mx-auto mb-2" style="width:88px;height:88px;font-size:32px;"><%= ini %></div>
+              <h4 class="mb-0"><%= nm %></h4>
+              <p class="text-muted mb-2"><%= profile.USER_CD %></p>
+              <span class="badge badge-primary px-3 py-2"><%= isB ? 'Branch User' : 'Administrator' %></span>
+              <ul class="list-group list-group-unbordered mt-3 text-left">
+                <li class="list-group-item"><b>Access</b>
+                  <span class="float-right"><%= isB ? (access.branchName + ' (' + access.branchCode + ')') : 'All branches' %></span></li>
+                <li class="list-group-item"><b>Status</b>
+                  <span class="float-right"><%= profile.ACTIVE_STATUS == 'A' ? 'Active' : 'Inactive' %></span></li>
+                <li class="list-group-item"><b>Last login</b>
+                  <span class="float-right"><%= profile.LAST_LOGIN || '—' %></span></li>
+                <li class="list-group-item"><b>Created</b>
+                  <span class="float-right"><%= profile.CREATED_DT ? dateFormat(profile.CREATED_DT, 'dd mmm yyyy') : '—' %></span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-8">
+          <div class="card">
+            <div class="card-header"><h3 class="card-title font-weight-bold">Edit Profile</h3></div>
+            <div class="card-body">
+              <form action="/admin/profile" method="post">
+                <div class="form-group">
+                  <label>User ID</label>
+                  <input type="text" class="form-control" value="<%= profile.USER_CD %>" readonly />
+                </div>
+                <div class="form-group">
+                  <label for="user_name">Name</label>
+                  <input type="text" class="form-control" id="user_name" name="user_name" maxlength="100" required value="<%= profile.USER_NAME || '' %>" />
+                </div>
+                <button type="submit" class="btn btn-success"><i class="fas fa-save mr-1"></i> Save</button>
+                <a href="/admin/change_pass" class="btn btn-outline-secondary ml-2"><i class="fas fa-unlock-alt mr-1"></i> Change Password</a>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<%- include('../template/footer'); %>

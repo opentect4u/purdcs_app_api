@@ -17,6 +17,7 @@
         role="menu"
         data-accordion="false"
       >
+        <% var isBranchUser = (typeof access !== "undefined" && access && access.userType == "B"); %>
         <li class="nav-item">
           <a
             href="/admin/dashboard"
@@ -26,6 +27,7 @@
             <p>Dashboard</p>
           </a>
         </li>
+        <% if (!isBranchUser) { %>
 
         <li class="nav-item">
           <a
@@ -45,6 +47,8 @@
             <p>Send Notification</p>
           </a>
         </li>
+        <% } %>
+
         <li class="nav-item">
           <a
             href="/admin/reset_mpin"
@@ -85,6 +89,16 @@
             <p>User List</p>
           </a>
         </li>
+
+
+        <% if (!isBranchUser) { %>
+        <li class="nav-item">
+          <a href="/admin/branch_user" class="nav-link <%= (active=='branch_user' || active=='branch_user_edit') ? 'active' : ''; %>">
+            <i class="nav-icon fas fa-user-tie"></i>
+            <p>Branch Users</p>
+          </a>
+        </li>
+        <% } %>
 
         <li class="nav-item">
           <a href="/admin/logout" class="nav-link">

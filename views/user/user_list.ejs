@@ -96,9 +96,11 @@
                             <i class="fas fa-sync-alt mr-1"></i> Shift Device
                           </a>
                         <% } %>
+                        <% if (!(typeof access !== "undefined" && access && access.userType == "B")) { %>
                         <a href="user_delete?id=<%= dt.USER_CD %>" onclick="return deleteUser();" class="btn btn-danger btn-sm">
                           <i class="fas fa-trash-alt mr-1"></i> Delete
                         </a>
+                        <% } %>
                       </td>
                     </tr>
                     <% i++; }) }else{ %>

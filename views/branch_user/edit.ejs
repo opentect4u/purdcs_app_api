@@ -1,0 +1,98 @@
+<%- include('../template/header'); %>
+<div class="content-wrapper">
+  <section class="content-header">
+    <div class="container-fluid">
+      <div class="row mb-2">
+        <div class="col-sm-6">
+          <h1><%= heading %></h1>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="content">
+    <div class="container-fluid">
+      <% if(message){ %>
+      <div class="alert alert-<%= message.type; %> alert-dismissible fade show" role="alert">
+        <strong><%= message.message; %></strong>
+        <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <% } %>
+      <% var isEdit = !!user_data; %>
+      <div class="card card-default">
+        <div class="card-header">
+          <h3 class="card-title font-weight-bold"><%= sub_heading %></h3>
+        </div>
+        <div class="card-body">
+          <form action="/admin/branch_user_edit" method="post" autocomplete="off">
+            <input type="hidden" name="is_edit" value="<%= isEdit ? 1 : 0 %>" />
+            <div class="row">
+              <div class="col-md-6">
+                <div class="form-group">
+                  <label for="user_cd">User ID</label>
+                  <input type="text" class="form-control" id="user_cd" name="user_cd" required maxlength="20"
+                    pattern="[A-Za-z0-9_.\-]{3,20}" title="3-20 characters: letters, digits, . _ -"
+                    value="<%= isEdit ? user_data.USER_CD : '' %>" <%= isEdit ? 'readonly' : '' %> />
+                </div>
+              </div>
+              <div class="col-md-6">
+                <div class="form-group">
+                  <label for="user_name">Name</label>
+                  <input type="text" class="form-control" id="user_name" name="user_name" required maxlength="100"
+                    value="<%= isEdit ? (user_data.USER_NAME || '') : '' %>" />
+                </div>
+              </div>
+            </div>
+            <div class="row">
+              <div class="col-md-6">
+                <div class="form-group">
+                  <label for="brn_cd">Branch</label>
+                  <select class="form-control select2" id="brn_cd" name="brn_cd" required>
+                    <option value="">-- Select Branch --</option>
+                    <% branches.forEach(function(b){ %>
+                    <option value="<%= b.BRN_CD %>" <%= (isEdit && String(user_data.BRN_CD) === String(b.BRN_CD)) ? 'selected' : '' %>>
+                      <%= b.BRN_NAME %> (<%= b.BRN_CD %>)
+                    </option>
+                    <% }) %>
+                  </select>
+                  <small class="form-text text-muted">The user can only see requests assigned to this branch.</small>
+                </div>
+              </div>
+              <div class="col-md-6">
+                <div class="form-group">
+                  <label for="active_status">Status</label>
+                  <select class="form-control" id="active_status" name="active_status">
+                    <option value="A" <%= (!isEdit || user_data.ACTIVE_STATUS !== 'D') ? 'selected' : '' %>>Active</option>
+                    <option value="D" <%= (isEdit && user_data.ACTIVE_STATUS === 'D') ? 'selected' : '' %>>Deactive</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="row">
+              <div class="col-md-6">
+                <div class="form-group">
+                  <label for="password"><%= isEdit ? 'Reset Password (leave blank to keep current)' : 'Password' %></label>
+                  <input type="password" class="form-control" id="password" name="password" minlength="6"
+                    autocomplete="new-password" <%= isEdit ? '' : 'required' %> />
+                </div>
+              </div>
+            </div>
+            <center>
+              <a href="/admin/branch_user" class="btn btn-outline-secondary mt-4 mr-2">Cancel</a>
+              <button type="submit" class="btn btn-outline-success mt-4">Save</button>
+            </center>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<%- include('../template/footer'); %>
+
+<script>
+  $(function () {
+    $(".select2").select2();
+  });
+</script>

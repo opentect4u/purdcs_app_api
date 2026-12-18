@@ -1,0 +1,101 @@
+<%- include('../template/header'); %>
+<div class="content-wrapper">
+  <section class="content-header">
+    <div class="container-fluid">
+      <div class="row mb-2">
+        <div class="col-sm-6">
+          <h1><%= heading %></h1>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="content">
+    <div class="container-fluid">
+      <% if(message){ %>
+      <div class="alert alert-<%= message.type; %> alert-dismissible fade show" role="alert">
+        <strong><%= message.message; %></strong>
+        <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <% } %>
+      <div class="card card-default">
+        <div class="card-header">
+          <h3 class="card-title font-weight-bold"><%= sub_heading %></h3>
+          <div class="card-tools">
+            <a href="/admin/branch_user_edit" class="btn btn-success btn-sm font-weight-bold">
+              <i class="fas fa-plus mr-1"></i> Add Branch User
+            </a>
+          </div>
+        </div>
+        <div class="card-body">
+          <table id="example2" class="table table-bordered table-hover table-striped">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>User ID</th>
+                <th>Name</th>
+                <th>Branch</th>
+                <th>Status</th>
+                <th>Last Login</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% if(req_dt.suc > 0){ var i = 1; req_dt.msg.forEach((dt) => { %>
+              <tr>
+                <td><%= i %></td>
+                <td class="font-weight-bold"><%= dt.USER_CD %></td>
+                <td><%= dt.USER_NAME %></td>
+                <td>
+                  <% if (dt.BRN_CD) { %>
+                    <%= dt.BRN_NAME || '' %> (<%= dt.BRN_CD %>)
+                  <% } else { %>
+                    <span class="badge badge-warning">Not assigned</span>
+                  <% } %>
+                </td>
+                <td>
+                  <% if (dt.ACTIVE_STATUS === 'A' && dt.ACTIVE_FLAG === 'Y') { %>
+                    <span class="badge badge-success px-2 py-1">Active</span>
+                  <% } else { %>
+                    <span class="badge badge-secondary px-2 py-1">Inactive</span>
+                  <% } %>
+                </td>
+                <td><%= dt.LAST_LOGIN || '' %></td>
+                <td>
+                  <a href="/admin/branch_user_edit?id=<%= encodeURIComponent(dt.USER_CD) %>" class="btn btn-primary btn-sm mr-1">
+                    <i class="fas fa-edit mr-1"></i> Edit
+                  </a>
+                  <a href="/admin/branch_user_delete?id=<%= encodeURIComponent(dt.USER_CD) %>" onclick="return confirm('Delete branch user <%= dt.USER_CD %> permanently?');" class="btn btn-danger btn-sm">
+                    <i class="fas fa-trash-alt mr-1"></i> Delete
+                  </a>
+                </td>
+              </tr>
+              <% i++; }) } else { %>
+              <tr>
+                <td colspan="7" class="text-center">No branch users found</td>
+              </tr>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<%- include('../template/footer'); %>
+
+<script>
+  $(function () {
+    $("#example2").DataTable({
+      paging: true,
+      lengthChange: false,
+      searching: true,
+      ordering: true,
+      info: true,
+      autoWidth: false,
+      responsive: true,
+    });
+  });
+</script>

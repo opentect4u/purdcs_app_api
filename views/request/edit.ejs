@@ -312,7 +312,7 @@
                       <label for="branch_code" class="font-weight-bold">
                         <i class="fas fa-building mr-1 text-primary"></i> Assigned Branch
                       </label>
-                      <select name="branch_code" id="branch_code" class="form-control select2" onchange="updateBranchName()">
+                      <select name="branch_code" id="branch_code" class="form-control select2" onchange="updateBranchName()" <%= (typeof access !== "undefined" && access && !access.allBranches) ? "disabled" : "" %>>
                         <option value="">-- Select Branch --</option>
                         <% if(branches && branches.length > 0){ 
                           branches.forEach(function(b){ 
